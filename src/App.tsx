@@ -27,6 +27,7 @@ import {
 import { DateWheel } from "./components/DateWheel";
 import { Modal } from "./components/Modal";
 import { PlanOrdererSearch } from "./components/PlanOrdererSearch";
+import { getKoreaPlanDate } from "./lib/pendingPlans";
 import { TextField, SelectField, PrimaryButton, SecondaryButton } from "./components/ui";
 import { fetchDailyTodos, saveDailyTodos, type DailyTodoItem } from "./lib/dailyTodosApi";
 import {
@@ -823,6 +824,15 @@ function DashboardPage() {
       };
 
       if (formState.id) {
+        const originalOrder = orders.find((order) => order.id === formState.id);
+        if (
+          originalOrder?.shipping_quantity != null &&
+          payload.shipping_quantity != null &&
+          payload.shipping_quantity > Number(originalOrder.shipping_quantity)
+        ) {
+          // 추가 출하분을 저장하는 날을 최종 출하일로 기록한다.
+          payload.shipping_date = getKoreaPlanDate();
+        }
         const { data, error } = await supabase
           .from("orders")
           .update(payload)
@@ -876,7 +886,7 @@ function DashboardPage() {
       tray_custom: TRAY_OPTIONS.includes(popupOrder.tray_type) ? "" : popupOrder.tray_type,
       quantity_base: String(popupOrder.quantity_base),
       quantity_extra: String(popupOrder.quantity_extra),
-      shipping_quantity: popupOrder.shipping_quantity
+      shipping_quantity: popupOrder.shipping_quantity != null
         ? String(popupOrder.shipping_quantity)
         : "",
       note: popupOrder.note ?? "",
