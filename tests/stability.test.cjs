@@ -365,3 +365,42 @@ test('repeated reflection skips linked plans and retains IDs on new actuals', as
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0].source_sowing_plan_id, 'pending');
 });
+
+test('snow stays decorative and the snowball game is limited to landscapes', () => {
+  const { WinterAtmosphere } = loadSource('src/components/WinterScene.tsx');
+  for (const landscape of [false, true]) {
+    const html = renderToStaticMarkup(React.createElement(WinterAtmosphere, { landscape }));
+    assert.match(html, /aria-hidden="true"/);
+    assert.doesNotMatch(html, /<(button|input|a)\b|tabindex=/i);
+    assert.equal((html.match(/class="winter-snow /g) || []).length, 3);
+    assert.equal((html.match(/class="snow-player[ "]/g) || []).length, landscape ? 2 : 0);
+  }
+});
+
+test('winter menu shows all six labels and keeps the existing role restrictions', () => {
+  const permissions = loadSource('src/lib/permissions.ts');
+  const scene = loadSource('src/components/WinterScene.tsx');
+  const { AutumnFriends } = loadSource('src/components/AutumnFriends.tsx', { mocks: { './WinterScene': scene } });
+  const { AutumnAtmosphere } = loadSource('src/components/AutumnAtmosphere.tsx', {
+    mocks: { './WinterScene': scene, 'react-router-dom': { useLocation: () => ({ pathname: '/menu' }) } },
+  });
+  const { Modal } = loadSource('src/components/Modal.tsx');
+  for (const role_level of permissions.ROLE_LEVELS) {
+    const { MainMenuPage } = loadSource('src/App.tsx', {
+      names: ['MainMenuPage', 'getLocalDateString'],
+      globals: {
+        React, Modal, ...permissions, AutumnAtmosphere, AutumnFriends, ...ui,
+        useAuth: () => ({ user: { id: 'mock', name: '테스트', role_level, is_approved: true } }),
+        useNavigate: () => () => {},
+      },
+    });
+    const html = renderToStaticMarkup(React.createElement(MainMenuPage));
+    assert.match(html, /winter-yard/);
+    const menu = html.split('grid-cols-2')[1].split('</section>')[0];
+    const actions = [...menu.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)].map(m => m[1].replace(/<[^>]+>/g, ''));
+    assert.equal((menu.match(/autumn-menu-tile/g) || []).length, 6);
+    assert.deepEqual(actions, ['파종 및 출하현황', '주문 및 파종계획', '육묘확인서 발급',
+      ...(role_level <= 1 ? ['거래명세서 출력'] : []), '시즌 작물 주문현황',
+      ...(role_level === 0 ? ['관리자 메뉴'] : [])]);
+  }
+});

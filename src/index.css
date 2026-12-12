@@ -18,7 +18,7 @@ body {
   @apply bg-autumn-canvas text-autumn-ink;
   color-scheme: light;
   /* iOS standalone keeps light status-bar text; give only its safe area a dark backing. */
-  background-image: linear-gradient(#5a3924, #5a3924);
+  background-image: linear-gradient(#1b3b79, #1b3b79);
   background-size: 100% env(safe-area-inset-top, 0px);
   background-repeat: no-repeat;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -77,21 +77,21 @@ textarea {
   overflow-y: scroll !important;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: rgb(143 113 83) rgba(226, 210, 188, 0.5);
+  scrollbar-color: rgb(95 132 175) rgba(192, 214, 242, 0.5);
 }
 .plan-whiteboard-scroll::-webkit-scrollbar {
   width: 10px;
 }
 .plan-whiteboard-scroll::-webkit-scrollbar-track {
-  background: rgba(226, 210, 188, 0.5);
+  background: rgba(192, 214, 242, 0.5);
   border-radius: 5px;
 }
 .plan-whiteboard-scroll::-webkit-scrollbar-thumb {
-  background: rgb(143 113 83);
+  background: rgb(95 132 175);
   border-radius: 5px;
 }
 .plan-whiteboard-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgb(121 89 63);
+  background: rgb(64 101 152);
 }
 
 /* 주문 및 파종계획: 미처리 주문 리스트 스크롤 (높이 고정으로 스크롤바·터치 스크롤 보장) */
@@ -111,11 +111,11 @@ textarea {
   width: 6px;
 }
 .unprocessed-list-scroll::-webkit-scrollbar-track {
-  background: rgb(237 224 205);
+  background: rgb(219 234 251);
   border-radius: 3px;
 }
 .unprocessed-list-scroll::-webkit-scrollbar-thumb {
-  background: rgb(121 89 63);
+  background: rgb(64 101 152);
   border-radius: 3px;
 }
 
@@ -153,156 +153,371 @@ textarea {
 .order-list-thead th {
   position: sticky;
   top: 0;
-  background: rgb(245 237 225 / 0.98);
+  background: rgb(230 241 255 / 0.98);
   z-index: 1;
-  box-shadow: 0 1px 0 0 rgb(219 199 173 / 0.7);
+  box-shadow: 0 1px 0 0 rgb(153 186 227 / 0.7);
 }
 
 
-/* 가을 테마: 색과 질감만 변경하며 레이아웃·스크롤 동작은 유지합니다. */
-.autumn-shell {
-  background-image:
-    radial-gradient(ellipse at 100% 0%, rgb(193 127 57 / 0.12), transparent 45%),
-    radial-gradient(ellipse at 0% 100%, rgb(111 122 67 / 0.07), transparent 45%);
-}
-
-::selection {
-  background: #e8c69b;
-  color: #39291f;
-}
-
-button, a, input, select, textarea {
-  -webkit-tap-highlight-color: rgb(153 79 48 / 0.14);
-}
-
-button:focus-visible, a:focus-visible {
-  outline: 2px solid #994f30;
-  outline-offset: 3px;
-}
-
+::selection { background: #bedafa; color: #14294b; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: rgb(37 86 172 / .14); }
+button:focus-visible, a:focus-visible { outline: 2px solid #2556ac; outline-offset: 3px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 2px solid rgb(153 79 48 / 0.45);
+  outline: 2px solid rgb(37 86 172 / .48);
   outline-offset: 2px;
 }
 
-/* Original, local pixel art. The page background stays below this isolated layer;
-   all existing content paints above it, without changing layout or hit targets. */
-.autumn-stage {
-  position: relative;
-  isolation: isolate;
+/* Paint below all work surfaces. Only three repeating layers move, regardless of
+   screen size. Each travels exactly one tile, so the loop has no visible jump. */
+.autumn-stage, .autumn-menu > header { position: relative; isolation: isolate; }
+.winter-weather, .winter-sprite, .autumn-menu-tile > .absolute:first-child {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.autumn-atmosphere {
+.winter-weather {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  pointer-events: none;
-  user-select: none;
   contain: strict;
 }
-.autumn-welcome > .autumn-atmosphere::before {
-  content: "";
+.winter-weather--scenic {
   position: absolute;
-  right: 50%;
-  bottom: max(2rem, 5vh);
-  width: min(560px, 94vw);
-  height: min(294px, 45vw, calc(100vh - 540px));
-  transform: translateX(50%);
-  background: url("./assets/autumn-garden.svg") center / contain no-repeat;
+  background: linear-gradient(180deg, #173570, #345eb0 48%, #6489ed 85%);
 }
-.autumn-leaf {
+.winter-yard {
   position: absolute;
-  top: -32px;
-  left: 8%;
-  width: 20px;
-  height: 24px;
-  background: url("./assets/maple-leaf.svg") center / contain no-repeat;
-  opacity: 0;
-  animation: autumn-leaf-drift 28s steps(140, end) infinite;
-  animation-delay: -8s;
+  bottom: 0;
+  left: 50%;
+  width: 100%;
+  aspect-ratio: 2;
+  transform: translateX(-50%);
+  background: url('./assets/winter-nursery.webp') center bottom / 100% 100% no-repeat;
+  -webkit-mask-image: linear-gradient(transparent, black 24%);
+  mask-image: linear-gradient(transparent, black 24%);
 }
-.autumn-leaf:nth-child(2) { left: 36%; width: 14px; height: 17px; animation-duration: 34s; animation-delay: -25s; }
-.autumn-leaf:nth-child(3) { left: 68%; width: 16px; height: 20px; animation-duration: 31s; animation-delay: -14s; }
-.autumn-leaf:nth-child(4) { left: 91%; animation-duration: 38s; animation-delay: -32s; }
-@keyframes autumn-leaf-drift {
-  0% { transform: translate3d(0, -24px, 0) rotate(-20deg); opacity: 0; }
-  12% { opacity: 0.26; }
-  45% { transform: translate3d(26px, 48vh, 0) rotate(35deg); }
-  85% { opacity: 0.22; }
-  100% { transform: translate3d(-18px, calc(100vh + 56px), 0) rotate(90deg); opacity: 0; }
+.winter-snow {
+  position: absolute;
+  inset: calc(0px - var(--fall)) -24px 0;
+  background-repeat: repeat;
+  image-rendering: pixelated;
+  animation: winter-fall var(--speed) linear infinite;
 }
-/* Opaque, layout-owned sprites: no fixed bottom artwork to crop on iOS. */
-.autumn-friends {
+.winter-snow--far {
+  --fall: 181px; --speed: 9.6s; --breeze: 7px;
+  background-image: url('./assets/snow-dust.svg');
+  background-size: 174px var(--fall);
+  opacity: .68;
+}
+.winter-snow--mid {
+  --fall: 267px; --speed: 7.7s; --breeze: -13px;
+  background-image: url('./assets/snow-dust.svg');
+  background-size: 259px var(--fall);
+  background-position: 45px 72px;
+  opacity: .92;
+  animation-delay: -2.8s;
+}
+.winter-snow--near {
+  --fall: 347px; --speed: 6.7s; --breeze: 21px;
+  background-image: url('./assets/snow-crystals.svg');
+  background-size: 659px var(--fall);
+  opacity: .84;
+  animation-delay: -1.3s;
+}
+.winter-weather:not(.winter-weather--scenic) .winter-snow--near { opacity: .52; }
+@keyframes winter-fall {
+  0% { transform: translate3d(0,0,0); }
+  25% { transform: translate3d(var(--breeze),calc(var(--fall) * .25),0); }
+  50% { transform: translate3d(0,calc(var(--fall) * .5),0); }
+  75% { transform: translate3d(calc(var(--breeze) * -.72),calc(var(--fall) * .75),0); }
+  100% { transform: translate3d(0,var(--fall),0); }
+}
+
+/* A six-second rally: wind up, release, duck, and kick up a puff of powder.
+   The second player is mirrored, with every action offset by half a turn. */
+.snow-game { position: absolute; bottom: 0; left: 0; width: 100%; }
+.snow-player {
+  --coat: #f04c42; --light: #ff9982; --shadow: #a92740; --scarf: #ffbe2d;
+  --turn: 0s;
+}
+.snow-player--right {
+  --coat: #12bba1; --light: #94ffff; --shadow: #086083; --scarf: #ff9d25;
+  --turn: -3s;
+}
+.snow-player :is(.snow-step, .snow-coat, .snow-mitten, .snow-held, .snow-toss, .snow-puff) {
+  animation-duration: 6s;
+  animation-iteration-count: infinite;
+  animation-delay: var(--turn);
+}
+.snow-step { animation-name: snow-step; animation-timing-function: steps(3); }
+.snow-coat { animation-name: snow-duck; animation-timing-function: steps(3); }
+.snow-mitten { animation-name: snow-arm; animation-timing-function: steps(2); }
+.snow-held { animation-name: snow-load; animation-timing-function: step-end; }
+.snow-toss { animation-name: snow-flight; animation-timing-function: linear; opacity: 0; }
+.snow-puff { animation-name: snow-splash; animation-timing-function: steps(3); opacity: 0; }
+@keyframes snow-step {
+  0%, 7%, 28%, 45%, 57%, 81%, 100% { transform: translate(0,0); }
+  12% { transform: translate(-2px,0); }
+  17% { transform: translate(2px,-2px); }
+  20% { transform: translate(3px,0); }
+  37%, 90% { transform: translate(0,-1px); }
+  68%, 72% { transform: translate(4px,0); }
+}
+@keyframes snow-duck {
+  0%, 8%, 16%, 38%, 49%, 62%, 80%, 100% { transform: translate(0,0); }
+  12% { transform: translate(-1px,2px); }
+  44% { transform: translate(0,4px); }
+  68%, 74% { transform: translate(1px,7px); }
+}
+@keyframes snow-arm {
+  0%, 7%, 30%, 100% { transform: translate(0,0); }
+  12% { transform: translate(-3px,-5px); }
+  15% { transform: translate(0,-7px); }
+  16%, 20% { transform: translate(22px,-5px); }
+  24% { transform: translate(22px,-3px); }
+  25% { transform: translate(2px,0); }
+}
+@keyframes snow-load { 0%, 45%, 100% { opacity: 1; } 16% { opacity: 0; } }
+@keyframes snow-flight {
+  0%, 15.9%, 32.1%, 100% { opacity: 0; }
+  16% { transform: translate(82px,71px); opacity: 1; }
+  18% { transform: translate(91px,58px); }
+  20% { transform: translate(101px,50px); }
+  22% { transform: translate(111px,47px); }
+  24% { transform: translate(120px,48px); }
+  26% { transform: translate(128px,53px); }
+  28% { transform: translate(136px,60px); }
+  30% { transform: translate(144px,71px); }
+  32% { transform: translate(152px,88px); opacity: 1; }
+}
+@keyframes snow-splash {
+  0%, 31.9%, 40%, 100% { opacity: 0; }
+  32% { opacity: 1; transform: scale(.5); }
+  35% { opacity: 1; transform: scale(1.1); }
+  40% { transform: translateY(-3px) scale(1.35); }
+}
+
+/* Sign-in. The artwork occupies the sky and snowfield, never the inputs. */
+.autumn-stage.autumn-welcome, .autumn-stage.autumn-menu {
   display: block;
-  pointer-events: none;
-  user-select: none;
+  min-height: 0;
+  height: calc(100vh - env(safe-area-inset-top, 0px));
+  height: calc(100dvh - env(safe-area-inset-top, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.autumn-stage.autumn-welcome {
+  padding-top: clamp(20px, calc(22dvh - 112px), 130px);
+  padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px));
+  background: #345eb0;
+}
+/* The approval and setup pages share the login route but have their own messages. */
+.autumn-stage:not(.autumn-welcome) > .winter-weather--scenic { background: none; }
+.autumn-stage:not(.autumn-welcome) > .winter-weather--scenic .winter-yard { display: none; }
+.autumn-welcome > .winter-weather + div {
+  color: #fff;
+  text-align: center;
+  margin: 0 auto clamp(1rem, 3vh, 2rem);
+  text-shadow: 0 2px 1px #142f68, 0 3px 10px #12357b;
+}
+.autumn-welcome > .winter-weather + div > div:first-child { font-size: clamp(1.6rem, 6.6vw, 2.125rem); line-height: 1.28; }
+.autumn-welcome > .winter-weather + div::before {
+  content: "";
+  display: block;
+  background: url('./assets/winter-rabbit.svg') center / contain no-repeat;
+  image-rendering: pixelated;
+  width: clamp(3rem, 7.3vh, 4.75rem);
+  aspect-ratio: 48/54;
+  margin: 0 auto .5rem;
+  filter: drop-shadow(0 4px 0 #15367366);
+}
+.autumn-welcome > .winter-weather + div > div:last-child { color: #eff7ff; font-weight: 500; }
+.autumn-welcome > div:last-child {
+  max-width: 25.5rem;
+  border-color: #fff;
+  border-radius: 1.375rem;
+  background: linear-gradient(#fff, #eff6ff 97%);
+  box-shadow: 0 4px 0 #b4d4fd, 0 12px 32px #122d704a;
+  padding: clamp(1.125rem, 4vw, 1.625rem);
+}
+.autumn-welcome > div:last-child label { gap: .325rem; font-size: .9rem; font-weight: 600; }
+.autumn-welcome > div:last-child input { border-color: #a6bfdf; font-weight: 400; padding: .6rem .825rem; font-size: 1rem; }
+.autumn-welcome > div:last-child button { min-height: 2.625rem; }
+.autumn-welcome > div:last-child button[type=submit] {
+  margin-top: .375rem;
+  min-height: 2.875rem;
+  font-size: 1rem;
+  border-radius: .75rem;
+  box-shadow: 0 3px 0 #193c83;
+}
+.autumn-welcome .winter-yard {
+  width: 100%;
+  max-height: 100%;
+  background-size: 100% auto;
+}
+.autumn-welcome .snow-game {
+  width: min(100%, 130vh, max(24rem, 240dvh - 65rem));
+  left: 50%;
+  transform: translateX(-50%);
+}
+@media (max-height: 750px) {
+  .autumn-stage.autumn-welcome { padding-top: 18px; }
+  .autumn-welcome .snow-game { width: min(100%, max(20rem, 300dvh - 80rem)); }
+  .autumn-welcome > .winter-weather + div { margin-bottom: .9rem; }
+  .autumn-welcome > .winter-weather + div::before { display: inline-block; width: 2.625rem; vertical-align: bottom; margin: 0 .5rem 0 0; }
+  .autumn-welcome > .winter-weather + div > div:first-child { display: inline-block; line-height: 2.625rem; }
+  .autumn-welcome > div:last-child { padding: 1rem; }
+}
+@media (max-height: 560px) {
+  .autumn-welcome .winter-yard { display: none; }
+}
+
+/* On phones the landscape sits below the name and account. On wide screens
+   the same little courtyard fits the open area between them. */
+.autumn-stage.autumn-menu { background: linear-gradient(#b8d1f4, #e9f3ff 55%, #cfe6fc); }
+.autumn-menu > header {
+  color: white;
+  backdrop-filter: none;
+  padding: .75rem 1rem min(37vw, 210px);
+  background-color: #193972;
+  border-bottom: 2px solid #fff;
+}
+.autumn-menu > header .winter-weather--scenic { background: linear-gradient(#1b3b79, #416fd1 56%, #8badf2); }
+.autumn-menu > header .winter-yard { max-width: 602px; }
+.autumn-menu > header > div { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+.autumn-menu-title {
+  flex: 0 1 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: .4rem;
+  text-shadow: 0 2px 1px #133575;
+  max-width: 100%;
+}
+.autumn-title-friends { grid-area: 1 / 1 / 3 / 2; width: 2rem; height: 2.25rem; }
+.autumn-menu-title > div { grid-column: 2; }
+.autumn-menu-title > div:last-child { font-weight: 500; color: #e4f1ff; }
+.autumn-menu-account { justify-content: center; max-width: 100%; }
+.autumn-menu-account > span { min-width: 0; color: white; font-weight: 600; text-shadow: 0 1px 2px #0c2b6e, 0 0 4px #0c2b6e; }
+.autumn-menu-account button {
+  flex: none;
+  color: #112f62;
+  background-color: #ebf4ff;
+  min-height: 2rem;
+  border: 1px solid #fff;
+  box-shadow: 0 2px 0 #aac7f3;
+}
+.autumn-menu-account button:focus-visible { outline-color: #fff; }
+.autumn-menu > main { max-width: 70rem; margin-inline: auto; overflow: visible; }
+.autumn-menu-account > span { flex: 0 1 auto; }
+@media (max-width: 639px) {
+  .autumn-menu > main .grid .autumn-menu-tile { padding-inline: clamp(.5rem, 2.9vw, .85rem); }
+}
+@media (min-width: 603px) {
+  .autumn-menu > header .winter-yard {
+    -webkit-mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
+    mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
+  }
+  .autumn-menu > header .winter-yard::before {
+    content: ""; position: absolute; inset: 0; background: linear-gradient(#315cba, transparent 26%);
+  }
+}
+@media (min-width: 640px) {
+  .autumn-title-friends { width: 3rem; height: 3.5rem; }
+  .autumn-menu-title { column-gap: .5rem; }
+}
+@media (min-width: 1100px) {
+  .autumn-menu > header { padding: 0 1.5rem; }
+  .autumn-menu > header .winter-yard { width: clamp(360px, 35vw, 515px); }
+  .autumn-menu > header .winter-weather--scenic { background: linear-gradient(140deg, #15346e, #305bad 48%, #183976); }
+  .autumn-menu > header > div { flex-direction: row; flex-wrap: nowrap; justify-content: space-between; min-height: clamp(10.5rem, 14.75vw, 13.5rem); }
+  .autumn-menu-account { flex-wrap: wrap; justify-content: end; max-width: 31%; }
+  .autumn-menu-title { max-width: 36%; }
+  .autumn-menu-title > div:not(:last-child) { font-size: clamp(1.6rem, 2.45vw, 2.35rem); }
+}
+.autumn-menu > main > section:first-child > div > div:not(.border-b) { min-height: 2.5rem; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.autumn-menu .autumn-menu-tile {
+  height: 100%;
+  min-height: 4.875rem;
+  border-color: #8db0dd;
+  background: linear-gradient(160deg, #fff 26%, #e9f4ff);
+  box-shadow: 0 3px 0 #abc7ed, 0 5px 12px rgb(24 61 107 / .11), inset 0 0 0 2px #fff;
+}
+.autumn-menu-tile > .absolute:first-child {
+  position: absolute;
+  inset: 0 0 auto;
+  height: .5rem;
+  background: linear-gradient(175deg,#fff 50%,#d5e9ff 51%);
+  clip-path: polygon(0 0,100% 0,100% 100%,83% 100%,83% 60%,67% 60%,67% 30%,30% 30%,30% 70%,15% 70%,15% 100%,0 100%);
+}
+.autumn-menu-tile > .relative > div:last-child { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+/* Match each existing icon by its category, independent of order or staff role.
+   The original SVGs remain the fallback for new categories. */
+.autumn-menu-tile > .relative > .shrink-0 { padding: 0; box-shadow: none; background: none; }
+.autumn-menu-tile > .relative > .shrink-0 svg { width: 2.5rem; height: 2.5rem; }
+.autumn-menu-tile svg:is(.text-emerald-700,.text-sky-700,.text-amber-700,.text-orange-800,.text-teal-700,.text-rose-700) {
+  background-image: url('./assets/winter-tools.svg');
+  background-size: 600% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.autumn-menu-tile svg:is(.text-emerald-700,.text-sky-700,.text-amber-700,.text-orange-800,.text-teal-700,.text-rose-700) > * { display: none; }
+.autumn-menu-tile svg.text-emerald-700 { background-position: 0 0; }
+.autumn-menu-tile svg.text-sky-700 { background-position: 20% 0; }
+.autumn-menu-tile svg.text-amber-700 { background-position: 40% 0; }
+.autumn-menu-tile svg.text-orange-800 { background-position: 60% 0; }
+.autumn-menu-tile svg.text-teal-700 { background-position: 80% 0; }
+.autumn-menu-tile svg.text-rose-700 { background-position: 100% 0; }
+.autumn-menu > main > section:first-child span[class*="text-[10px]"] { font-size: .75rem; line-height: 1rem; }
+@media (max-width: 359px) {
+  .autumn-menu > header { padding-inline: .5rem; }
+  .autumn-menu-account { gap: .3rem; }
+  .autumn-menu-tile > .relative { gap: .375rem; }
+  .autumn-menu-tile { padding-inline: .5rem; }
+  .autumn-menu-tile > .relative > .shrink-0 svg { width: 2rem; height: 2rem; }
+}
+@media (min-width: 640px) {
+  .autumn-menu .autumn-menu-tile { min-height: clamp(5rem, 10vh, 7rem); }
+  .autumn-menu-tile > .relative > .shrink-0 svg { width: 3rem; height: 3rem; }
+}
+.autumn-order-post { border-color: #85a7d1; background-color: #fff; box-shadow: 0 2px 5px #183d6b15; }
+.autumn-order-post:hover { background-color: #eff6ff; }
+.autumn-order-post--done { border-color: #afc3dd; background-color: #dce7f5; opacity: 1; }
+.autumn-order-post--done:hover { background-color: #d1def0; }
+.autumn-order-post--done .text-autumn-secondary { color: #395477; }
+
+/* The small sprites borrow empty space. They never sit on a button or a table. */
+.winter-sprite {
+  display: block;
   background-position: center;
   background-repeat: no-repeat;
   background-size: contain;
   image-rendering: pixelated;
 }
-.autumn-friends--garden { background-image: url("./assets/autumn-garden.svg"); }
-.autumn-friends--friends { background-image: url("./assets/autumn-friends.svg"); }
-.autumn-friends--rabbit { background-image: url("./assets/autumn-rabbit.svg"); }
-.autumn-friends--acorn { background-image: url("./assets/autumn-acorn.svg"); }
-.autumn-friends--moon { background-image: url("./assets/autumn-moon.svg"); }
-.autumn-menu-garden { width: 100%; height: 100%; max-width: 280px; justify-self: center; }
-.autumn-menu-title { position: relative; }
-.autumn-title-friends { position: absolute; right: 0; top: -2px; width: 78px; height: 32px; }
-.autumn-menu-account { position: relative; }
-.autumn-account-friends { flex: 1 1 0%; min-width: 0; height: 0; position: relative; }
-.autumn-account-friends::before { content: ""; position: absolute; inset: -13px 0; background: inherit; background-size: contain; background-position: left center; background-repeat: no-repeat; }
+.winter-bunny { background-image: url('./assets/winter-rabbit.svg'); }
+.winter-friends { background-image: url('./assets/winter-friends.svg'); }
 .autumn-export-group { position: relative; }
 .autumn-export-group > button { flex-shrink: 0; }
 .autumn-export-friend { position: absolute; left: calc(100% + 4px); top: 50%; transform: translateY(-50%); width: clamp(0px, calc(100vw - 355px), 92px); height: 32px; }
 .autumn-outdoor-summary { display: flex; align-items: center; flex: 1 1 auto; }
-.autumn-outdoor-summary > span:not(.autumn-friends) { flex-shrink: 0; }
+.autumn-outdoor-summary > span:not(.winter-sprite) { flex-shrink: 0; }
 .autumn-summary-friends { flex: 1 1 0%; min-width: 0; height: 0; position: relative; margin-left: 8px; }
 .autumn-summary-friends::before { content: ""; position: absolute; inset: -14px 0; background: inherit; background-size: contain; background-position: right center; background-repeat: no-repeat; }
 .autumn-planning-friends { flex: 1 1 0%; min-width: 0; height: 30px; margin-right: -6px; background-position: left center; }
 @media (min-width: 640px) {
-  .autumn-title-friends { display: none; }
-  .autumn-account-friends { display: none; }
   .autumn-export-friend { height: 42px; }
   .autumn-planning-friends { height: 36px; margin-right: -8px; }
 }
-@media (max-width: 359px) {
-  .autumn-title-friends { width: 52px; height: 28px; }
-}
-@media (max-width: 639px) {
-  .autumn-leaf:nth-child(2) { display: none; }
-  .autumn-leaf { width: 14px; height: 17px; }
-}
-/* Small-height windows leave all of the available space to work and sign-in. */
-@media (max-height: 640px) {
-  .autumn-welcome > .autumn-atmosphere::before { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .autumn-leaf { display: none; animation: none; }
-}
-@media print {
-  .autumn-atmosphere, .autumn-friends { display: none; }
-}
-
-/* Slightly clearer paper surfaces; completed posts keep their muted, struck-through state. */
-.autumn-menu-tile { border-color: #ccb28f; background-color: #fffaf0; box-shadow: 0 5px 14px rgb(90 57 36 / 0.11); }
-.autumn-order-post { border-color: #baa183; background-color: #fff9ed; box-shadow: 0 2px 5px rgb(90 57 36 / 0.09); }
-.autumn-order-post:hover { background-color: #f9ebd6; }
-.autumn-order-post--done { border-color: #c7b498; background-color: #e7dcc9; opacity: 1; }
-.autumn-order-post--done:hover { background-color: #e2d3ba; }
-
-@media (min-width: 1100px) {
-  .autumn-title-friends { display: block; position: absolute; right: 24px; top: 0; width: min(110px, max(0px, calc(100% - 410px))); height: 52px; }
-}
-
 @media (max-width: 480px) {
   div:has(> button:nth-of-type(2)) > .autumn-planning-friends { display: none; }
 }
-@media print {
-  .autumn-atmosphere, .autumn-friends { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .winter-snow, .snow-game * { animation: none !important; }
+  .winter-weather:not(.winter-weather--scenic) .winter-snow { display: none; }
 }
-
-/* Fill the safe-area-adjusted root, so the final menu row stays reachable on iOS. */
-.autumn-menu { height: 100%; }
-
-.autumn-order-post--done .text-autumn-secondary { color: #69513c; }
+@media print {
+  .winter-weather, .winter-sprite, .autumn-menu-tile > .absolute:first-child { display: none; }
+}

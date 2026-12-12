@@ -1,13 +1,10 @@
 import React from "react";
+import { useLocation } from "react-router-dom";
+import { WinterAtmosphere } from "./WinterScene";
 
-/** Decorative only: a fixed, clipped background with no state or event handlers. */
+// Keep the existing seasonal slot used by all pages in App.tsx.
+// On the menu the landscape belongs inside its header, above the work panels.
 export const AutumnAtmosphere = React.memo(function AutumnAtmosphere() {
-  return (
-    <div className="autumn-atmosphere" aria-hidden="true">
-      <span className="autumn-leaf" />
-      <span className="autumn-leaf" />
-      <span className="autumn-leaf" />
-      <span className="autumn-leaf" />
-    </div>
-  );
+  const { pathname } = useLocation();
+  return <WinterAtmosphere landscape={pathname === "/"} />;
 });

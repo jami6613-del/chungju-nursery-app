@@ -1,6 +1,7 @@
 import React from "react";
+import { WinterAtmosphere } from "./WinterScene";
 
-/** Static, original pixel friends. Every placement belongs to existing empty space. */
+/** Reuse the app's existing decorative slots, leaving all work controls in place. */
 export const AutumnFriends = React.memo(function AutumnFriends({
   variant = "friends",
   className = "",
@@ -8,5 +9,18 @@ export const AutumnFriends = React.memo(function AutumnFriends({
   variant?: "garden" | "friends" | "rabbit" | "acorn" | "moon";
   className?: string;
 }) {
-  return <span aria-hidden="true" className={`autumn-friends autumn-friends--${variant} ${className}`} />;
+  // Six menu buttons now fill three rows. Only the header needs a landscape.
+  if (variant === "garden" || className === "autumn-account-friends") return null;
+
+  const title = className === "autumn-title-friends";
+  const bunny = title || variant === "acorn" || variant === "rabbit";
+  return (
+    <>
+      {title && <WinterAtmosphere landscape />}
+      <span
+        aria-hidden="true"
+        className={`winter-sprite ${bunny ? "winter-bunny" : "winter-friends"} ${className}`}
+      />
+    </>
+  );
 });

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="659" height="347" viewBox="0 0 659 347" shape-rendering="crispEdges">
+  <defs>
+    <path id="ice" fill="white" stroke="#89bff3" stroke-width=".55" d="M6 0h2v2h2v2H8v2h2V4h2v2h2v2h-2v2h-2V8H8v2h2v2H8v2H6v-2H4v-2h2V8H4v2H2V8H0V6h2V4h2v2h2V4H4V2h2z"/>
+    <path id="spark" fill="white" stroke="#a6d8ff" stroke-width=".7" d="M3 0h2v3h3v2H5v3H3V5H0V3h3z"/>
+  </defs>
+  <use xlink:href="#ice" x="39" y="31"/>
+  <use xlink:href="#ice" x="162" y="138" opacity=".84"/>
+  <use xlink:href="#ice" x="73" y="242"/>
+  <use xlink:href="#ice" x="313" y="56"/>
+  <use xlink:href="#ice" x="412" y="271" opacity=".76"/>
+  <use xlink:href="#ice" x="567" y="168"/>
+  <use xlink:href="#ice" x="539" y="14" opacity=".82"/>
+  <use xlink:href="#spark" x="221" y="43"/>
+  <use xlink:href="#spark" x="120" y="81"/>
+  <use xlink:href="#spark" x="55" y="193"/>
+  <use xlink:href="#spark" x="181" y="254"/>
+  <use xlink:href="#spark" x="285" y="322"/>
+  <use xlink:href="#spark" x="267" y="186"/>
+  <use xlink:href="#spark" x="391" y="133"/>
+  <use xlink:href="#spark" x="450" y="26"/>
+  <use xlink:href="#spark" x="508" y="173"/>
+  <use xlink:href="#spark" x="601" y="279"/>
+  <use xlink:href="#spark" x="531" y="327"/>
+  <use xlink:href="#spark" x="627" y="65"/>
+  <use xlink:href="#spark" x="11" y="304"/>
+  <use xlink:href="#spark" x="325" y="221"/>
+</svg>

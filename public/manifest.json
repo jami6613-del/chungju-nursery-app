@@ -3,8 +3,8 @@
   "short_name": "충주육묘장",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f5ede1",
-  "theme_color": "#f5ede1",
+  "background_color": "#e7f2ff",
+  "theme_color": "#1b3b79",
   "orientation": "portrait",
   "icons": [
     {
