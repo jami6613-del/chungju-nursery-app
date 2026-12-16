@@ -22,13 +22,14 @@ function loadSource(file, { names, mocks = {}, globals = {}, env } = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
     fileName: file,
   }).outputText;
+  if (file.endsWith('Api.ts')) mocks = { './pagination': loadSource('src/lib/pagination.ts'), './workChecks': loadSource('src/lib/workChecks.ts'), ...mocks };
   const module = { exports: {} };
   const context = { module, exports: module.exports, require: (id) => id in mocks ? mocks[id] : require(id), atob, Uint8Array, ArrayBuffer, ...globals };
   vm.runInNewContext(js, context, { filename: file });
   return module.exports;
 }
 
-const quantities = loadSource('src/App.tsx', { names: ['planQuantityDisplay', 'planQuantityParse', 'planQuantityToParts', 'addPlanQuantity'] });
+const quantities = loadSource('src/shared.ts', { names: ['planQuantityDisplay', 'planQuantityParse', 'planQuantityToParts', 'addPlanQuantity'] });
 const pendingPlans = loadSource('src/lib/pendingPlans.ts');
 const ui = loadSource('src/components/ui.tsx');
 
@@ -64,7 +65,7 @@ test('base and extra subtotals remain separate without floating point display no
 
 // Exercise the actual whiteboard aggregation and footer JSX without auth or live data.
 function renderWhiteboardSummary(items) {
-  const source = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'src/PlanningPage.tsx'), 'utf8');
   const setupStart = source.indexOf('const trayTotals:');
   const setupEnd = source.indexOf('\n                  return (', setupStart);
   const footerStart = source.indexOf('<div className="shrink-0 border-t-2', setupEnd);
@@ -186,7 +187,7 @@ test('VAPID decoder supplies exact ArrayBuffer bytes without prompting for permi
 });
 
 test('role label guard accepts only known numeric 0–3 roles', () => {
-  const { isUserRoleLevel } = loadSource('src/App.tsx', { names: ['isUserRoleLevel'] });
+  const { isUserRoleLevel } = loadSource('src/shared.ts', { names: ['isUserRoleLevel'] });
   for (const value of [0, 1, 2, 3]) assert.equal(isUserRoleLevel(value), true);
   for (const value of [-1, 4, 1.5, NaN, Infinity, undefined, null, '0']) assert.equal(isUserRoleLevel(value), false);
 });
@@ -386,10 +387,10 @@ test('all six menu tiles stay visible and only Lv0 can open the statement draft'
   });
   const { Modal } = loadSource('src/components/Modal.tsx');
   for (const role_level of permissions.ROLE_LEVELS) {
-    const { MainMenuPage } = loadSource('src/App.tsx', {
-      names: ['MainMenuPage', 'getLocalDateString'],
+    const { MainMenuPage } = loadSource('src/MainMenuPage.tsx', {
+      names: ['MainMenuPage'],
       globals: {
-        React, Modal, ...permissions, AutumnAtmosphere, AutumnFriends, ...ui,
+        React, Modal, ...permissions, ...loadSource("src/shared.ts"), AutumnAtmosphere, AutumnFriends, ...ui,
         useAuth: () => ({ user: { id: 'mock', name: '테스트', role_level, is_approved: true } }),
         useNavigate: () => () => {},
       },
@@ -406,7 +407,7 @@ test('all six menu tiles stay visible and only Lv0 can open the statement draft'
     assert.equal((menu.match(/autumn-menu-tile/g) || []).length, 6);
     assert.deepEqual(actions, ['파종 및 출하현황', '주문 및 파종계획', '육묘확인서 발급',
       ...(role_level === 0 ? ['거래명세서 출력'] : []), '시즌 작물 주문현황',
-      ...(role_level === 0 ? ['관리자 메뉴'] : [])]);
+      ...(role_level === 0 ? ['관리자 메뉴'] : role_level === 1 ? ['이 기기의 새 주문 알림 설정'] : [])]);
   }
 });
 
@@ -436,8 +437,8 @@ test('statement draft route waits for approval and redirects staff before mounti
 test('empty shared season boards stay empty and a failed read is distinguishable', async () => {
   let failed = false;
   const supabase = { from(table) {
-    const result = { data: failed ? null : [], error: failed ? new Error('offline') : null };
-    return { select: () => table === 'season_orders_boards' ? result : { order: async () => result } };
+    const result = { count: 0, data: failed ? null : [], error: failed ? new Error('offline') : null };
+    const q = { order: () => q, range: async () => result }; return { select: () => table === 'season_orders_boards' ? result : q };
   } };
   const api = loadSource('src/lib/seasonOrdersApi.ts', {
     mocks: { '../supabaseClient': { supabase } },
@@ -446,7 +447,80 @@ test('empty shared season boards stay empty and a failed read is distinguishable
   const data = await api.fetchSeasonOrderData();
   assert.equal(data.items.length, 0);
   assert.equal(Object.keys(data.boards).length, 0);
-  assert.doesNotMatch(fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8'), /migrateLegacyLocalToSupabase/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'src/SeasonOrdersPage.tsx'), 'utf8'), /migrateLegacyLocalToSupabase/);
   failed = true;
   await assert.rejects(api.fetchSeasonOrderData(), /offline/);
+});
+
+test('paging returns 1207 unique rows with smaller server limits and stops on missing pages', async () => {
+  const {fetchPaged} = loadSource('src/lib/pagination.ts');
+  const rows = Array.from({length:1207}, (_,i)=>({id:String(i)}));
+  const result = await fetchPaged(async (start,end)=>{
+    assert.equal(end-start,499);
+    return {count:rows.length,data:rows.slice(start,start+287)};
+  });
+  assert.equal(result.length,1207);
+  assert.equal(result.at(-1).id,'1206');
+  await assert.rejects(fetchPaged(async start=>({count:3,data:start ? [] : rows.slice(0,1)})));
+  await assert.rejects(fetchPaged(async ()=>({count:3,data:rows.slice(0,2)})));
+  await assert.rejects(fetchPaged(async start=>({count:start?2:3,data:rows.slice(start,start+1)})));
+  await assert.rejects(fetchPaged(async ()=>({error:new Error("offline")})),/offline/);
+});
+
+test('certificate matches exact orderer and crop inside selected period',()=>{
+  const {matchesCertificate} = loadSource('src/CertificatePage.tsx',{names:['matchesCertificate']});
+  const f={year:2026,dateFrom:'2026-02-01',dateTo:'2026-05-01',selectedCrops:['상추'],cropAll:false};
+  const row={customer_name:'예시농가 ',crop_name:'상추',sowing_date:'2026-02-01'};
+  assert.equal(matchesCertificate(row,f,'예시농가'),true);
+  assert.equal(matchesCertificate(row,f,'예시'),false);
+  assert.equal(matchesCertificate({...row,crop_name:'청상추'},f,'예시농가'),false);
+  assert.equal(matchesCertificate({...row,sowing_date:'2026-05-02'},f,'예시농가'),false);
+  assert.equal(matchesCertificate(row,{...f,cropAll:true},''),false);
+});
+
+test('tomorrow preparation separates extras and groups custom tray labels',()=>{
+  const {trayPreparation} = loadSource('src/MainMenuPage.tsx',{names:['trayPreparation'],globals:quantities});
+  const r=trayPreparation([planFixture('a',{quantity:'0.1+0.5'}),planFixture('b',{tray_type:'직접입력',tray_custom:'200구',quantity:'0.2'}),planFixture('c',{tray_type:'406',quantity:'2+1'})]);
+  assert.equal(r.total,3.8);
+  assert.equal(r.groups.get('200').base,.3);
+  assert.equal(r.groups.get('200').extra,.5);
+  assert.equal(r.groups.get('406').extra,1);
+});
+
+test('only approved issuers may issue and an unapproved account cannot write',()=>{
+  const p=loadSource('src/lib/permissions.ts');
+  for(const is_approved of [false,true])for(const role_level of [0,1,2,3]){
+    assert.equal(p.canIssueCertificate({is_approved,role_level}),is_approved && role_level<=1);
+    assert.equal(p.canRequestEdits({is_approved,role_level}),is_approved && role_level<=2);
+    assert.equal(p.canWriteOrders({is_approved,role_level}),is_approved && role_level<=1);
+  }
+});
+
+test('plan result reports partial success and can retry only failed rows',async()=>{
+  let failed=true;const written=[];
+  const supabase={from:()=>({select:()=>({in:(_col,ids)=>({data:ids[0]==='b'?[{source_sowing_plan_id:'b'}]:[]})}),
+    insert:row=>({select:()=>({single:()=>{const id=row.source_sowing_plan_id;written.push(id);return failed && id==='c'?{error:{message:'offline'}}:{data:row}}})})})};
+  const {reflectBatch}=loadSource('src/lib/planningApi.ts',{mocks:{'../supabaseClient':{supabase},'./pendingPlans':pendingPlans}});
+  const result=await reflectBatch(['a','b','c','d'].map(id=>planFixture(id)),'mock');
+  assert.equal(result.added,2);assert.equal(result.skipped,1);assert.equal(result.failed[0].id,'c');
+  failed=false;assert.equal((await reflectBatch(result.failed,'mock')).added,1);
+  assert.deepEqual(written,['a','c','d','c']);
+});
+
+test('invalid work dates, zero shipping and unknown trays require a decision',()=>{
+  const warnings=[];
+  const {confirmPlan,confirmDates,saveFailure}=loadSource('src/lib/workChecks.ts',{globals:{confirm:s=>{warnings.push(s);return false},alert:s=>warnings.push(s)}});
+  assert.equal(confirmDates('2026-04-02','2026-04-01',0,'2026-04-03'),false);
+  assert.match(warnings[0],/파종일/);assert.match(warnings[0],/0판/);assert.match(warnings[0],/경화일/);
+  assert.equal(confirmPlan({quantity_base:'1',quantity_extra:'0',tray_type:'',tray_custom:''}),false);
+  assert.equal(confirmPlan({quantity_base:'3,5',quantity_extra:'0.25',tray_type:'200',tray_custom:''}),true);
+  assert.match(saveFailure({code:'PGRST116'}),/덮어쓰지/);
+});
+
+test('todo updates require the original version and cannot silently overwrite another user',async()=>{
+  const args=[];
+  const query={update(){return this},eq(k,v){args.push([k,v]);return this},select(){return this},single(){return {error:{code:'PGRST116'}}}};
+  const {saveDailyTodos}=loadSource('src/lib/dailyTodosApi.ts',{mocks:{'../supabaseClient':{supabase:{from:()=>query}}}});
+  await assert.rejects(saveDailyTodos('2026-02-07',[],'user',2),e=>e.code==='PGRST116');
+  assert.deepEqual(args,[['todo_date','2026-02-07'],['revision',2]]);
 });

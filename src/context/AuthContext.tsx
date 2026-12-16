@@ -1,3 +1,4 @@
+import { disableOrderPush } from "../lib/pushApi";
 import React from "react";
 import type { AppUser } from "../types";
 import { fetchCurrentUser, isSupabaseConfigured, supabase } from "../supabaseClient";
@@ -49,6 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = React.useCallback(async () => {
     if (!isSupabaseConfigured) return;
+    if (user?.role_level === 1) await disableOrderPush(user.id).catch(() => {});
     await supabase.auth.signOut();
     setUser(null);
     try {
@@ -56,7 +58,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
-  }, []);
+  }, [user]);
 
   const refresh = React.useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -71,6 +73,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const lastAt = getLastActivity();
       if (u) {
         if (lastAt != null && now - lastAt > INACTIVITY_MS) {
+          if (u.role_level === 1) await disableOrderPush(u.id).catch(() => {});
           await supabase.auth.signOut();
           setUser(null);
           try {

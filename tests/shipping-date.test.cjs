@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
-const app = ts.createSourceFile('App.tsx', fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const app = ts.createSourceFile('App.tsx', fs.readFileSync(path.join(root, 'src/DashboardPage.tsx'), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const dashboard = app.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'DashboardPage');
 
 function compile(source, globals = {}) {
@@ -24,7 +24,7 @@ function callback(name, globals) {
 }
 
 function fixture({ originalQuantity = 40, nextQuantity = '60', shippingDate = '2026-11-20', id = 'order-1', databaseError = null } = {}) {
-  const original = { id: 'order-1', customer_name: '테스트', crop_name: '상추', seed_owner: '육묘장', sowing_date: '2026-10-01', shipping_date: '2026-11-20', tray_type: '200', quantity_base: 100, quantity_extra: 10.5, shipping_quantity: originalQuantity, note: null };
+  const original = { revision: 1, id: 'order-1', customer_name: '테스트', crop_name: '상추', seed_owner: '육묘장', sowing_date: '2026-10-01', shipping_date: '2026-11-20', tray_type: '200', quantity_base: 100, quantity_extra: 10.5, shipping_quantity: originalQuantity, note: null };
   const formState = { ...original, id, quantity_base: '100', quantity_extra: '10.5', shipping_date: shippingDate, shipping_quantity: nextQuantity, note: '' };
   const state = { now: '2026-11-29T14:59:59Z', rows: [original], writes: [], busy: [], closed: false, alerts: [] };
   class ClockDate extends Date {
@@ -32,11 +32,12 @@ function fixture({ originalQuantity = 40, nextQuantity = '60', shippingDate = '2
   }
   const { getKoreaPlanDate } = compile(fs.readFileSync(path.join(root, 'src/lib/pendingPlans.ts'), 'utf8'), { Date: ClockDate });
   const query = {
-    eq(column, value) { assert.equal(column, 'id'); assert.equal(value, id); return query; },
+    eq(column, value) { if (column === 'revision') { assert.equal(value, original.revision); return query; } assert.equal(column, 'id'); assert.equal(value, id); return query; },
     select() { return query; },
     async single() { return { data: { ...original, ...state.writes.at(-1).payload }, error: databaseError }; },
   };
   const globals = {
+    ...compile(fs.readFileSync(path.join(root, 'src/lib/workChecks.ts'), 'utf8'), {confirm:()=>true}), reload() {},
     formState, orders: state.rows, user: { id: 'user-1' }, trayValue: '200', getKoreaPlanDate, emptyForm: {},
     setFormBusy(value) { state.busy.push(value); },
     setFormOpen(value) { state.closed = !value; },
@@ -73,7 +74,7 @@ test('the actual same-as-sowing button completes shipping including extra trays 
   visit(dashboard);
   assert.ok(button);
   const onClick = button.openingElement.attributes.properties.find(attr => attr.name?.getText(app) === 'onClick').initializer.expression;
-  compile(`module.exports = ${onClick.getText(app)};`, { formState, handleFormChange(patch) { Object.assign(formState, patch); } })();
+  compile(`module.exports = ${onClick.getText(app)};`, { ...compile(fs.readFileSync(path.join(root, 'src/lib/workChecks.ts'), 'utf8')), formState, handleFormChange(patch) { Object.assign(formState, patch); } })();
   await save();
   assert.equal(state.writes[0].payload.shipping_quantity, 110.5);
   assert.equal(state.writes[0].payload.shipping_date, '2026-11-29');

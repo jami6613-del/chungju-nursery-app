@@ -9,6 +9,7 @@ export interface AppUser {
 }
 
 export interface Order {
+  revision: number;
   id: string;
   source_sowing_plan_id?: string | null;
   customer_name: string;
@@ -119,6 +120,7 @@ export type SeedOwner = "육묘장" | "주문자";
 
 /** 일자별 파종계획 한 건 (주문자, 작물, 수량, 트레이, 종자소유자) */
 export interface SowingPlanItem {
+  revision: number;
   id: string;
   plan_date: string; // ISO date YYYY-MM-DD
   orderer: string;
@@ -134,6 +136,7 @@ export interface SowingPlanItem {
 
 /** 미처리 주문 (전화/문자/구두 등 입력 후 파종계획 반영 전 상태) */
 export interface UnprocessedOrder {
+  revision: number;
   id: string;
   content: string;
   created_by: string;

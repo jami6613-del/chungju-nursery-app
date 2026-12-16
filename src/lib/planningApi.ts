@@ -1,3 +1,5 @@
+import { fetchPaged } from "./pagination";
+import { saveFailure } from "./workChecks";
 import { supabase } from "../supabaseClient";
 import type { Order, SowingPlanItem, UnprocessedOrder } from "../types";
 import type { SeedOwner } from "../types";
@@ -33,6 +35,7 @@ function mapPlanRow(row: Record<string, unknown>): SowingPlanItem {
   const seed = row.seed_owner as string | undefined;
   return {
     id: row.id as string,
+    revision: Number(row.revision),
     plan_date: (row.plan_date as string).slice(0, 10),
     orderer: (row.orderer as string) ?? "",
     crop: (row.crop as string) ?? "",
@@ -49,6 +52,7 @@ function mapPlanRow(row: Record<string, unknown>): SowingPlanItem {
 function mapUnprocessedRow(row: Record<string, unknown>): UnprocessedOrder {
   return {
     id: row.id as string,
+    revision: Number(row.revision),
     content: row.content as string,
     created_by: row.created_by as string,
     created_by_email: (row.created_by_email as string) ?? null,
@@ -66,13 +70,13 @@ export async function fetchSowingPlanItems(
   dateFrom: string,
   dateTo: string,
 ): Promise<SowingPlanItem[]> {
-  const { data } = await supabase
+  const data = await fetchPaged((start,end) => supabase
     .from("sowing_plan_items")
-    .select("*")
+    .select("*", {count:"exact"})
     .gte("plan_date", dateFrom)
     .lte("plan_date", dateTo)
     .order("plan_date", { ascending: true })
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true }).order("id").range(start,end));
   return ((data as Record<string, unknown>[]) ?? []).map(mapPlanRow);
 }
 
@@ -89,7 +93,7 @@ export async function fetchPendingSowingPlans(today: string): Promise<SowingPlan
       const { data, error } = await query.order(dateColumn, { ascending: true })
         .order("created_at", { ascending: true }).order("id", { ascending: true })
         .range(start, start + pageSize - 1);
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
       const page = (data as Record<string, unknown>[]) ?? [];
       rows.push(...page);
       if (page.length < pageSize) return rows;
@@ -106,7 +110,7 @@ export async function fetchUnprocessedOrders(): Promise<UnprocessedOrder[]> {
     .from("unprocessed_orders")
     .select("*")
     .order("created_at", { ascending: false });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
   return ((data as Record<string, unknown>[]) ?? []).map(mapUnprocessedRow);
 }
 
@@ -117,8 +121,8 @@ export async function fetchUnprocessedPendingCount(): Promise<number> {
     .select("*", { count: "exact", head: true })
     .is("deleted_at", null)
     .is("reflected_at", null);
-  if (error) return 0;
-  return typeof count === "number" ? count : 0;
+  if (error || count == null) throw error ?? new Error("미처리 주문 수를 확인할 수 없습니다.");
+  return count;
 }
 
 export async function addSowingPlanItem(
@@ -163,7 +167,7 @@ export async function addSowingPlanItem(
       .select()
       .single();
   }
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw new Error(result.error.code === "PGRST116" ? saveFailure(result.error) : result.error.message);
   return result.data ? mapPlanRow(result.data as Record<string, unknown>) : null;
 }
 
@@ -188,7 +192,7 @@ export async function addUnprocessedOrder(
     if (createdByEmail) legacyPayload.created_by_email = createdByEmail;
     result = await supabase.from("unprocessed_orders").insert(legacyPayload).select().single();
   }
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw new Error(result.error.code === "PGRST116" ? saveFailure(result.error) : result.error.message);
   if (!result.data) throw new Error("등록 결과를 받지 못했습니다.");
   const row = mapUnprocessedRow(result.data as Record<string, unknown>);
   if (!row.created_at) row.created_at = new Date().toISOString();
@@ -197,22 +201,22 @@ export async function addUnprocessedOrder(
   return row;
 }
 
-export async function updateUnprocessedOrder(id: string, content: string): Promise<UnprocessedOrder> {
+export async function updateUnprocessedOrder(id: string, content: string, revision: number): Promise<UnprocessedOrder> {
   const { data, error } = await supabase
     .from("unprocessed_orders")
     .update({ content: content.trim() })
-    .eq("id", id)
+    .eq("id", id).eq("revision", revision)
     .select()
     .single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
   if (!data) throw new Error("수정 결과를 받지 못했습니다.");
   return mapUnprocessedRow(data as Record<string, unknown>);
 }
 
 /** 영구 삭제: DB에서 즉시 삭제, 목록에 표시되지 않음 */
-export async function deleteUnprocessedOrder(id: string): Promise<void> {
-  const { error } = await supabase.from("unprocessed_orders").delete().eq("id", id);
-  if (error) throw new Error(error.message);
+export async function deleteUnprocessedOrder(id: string, revision: number): Promise<void> {
+  const { error } = await supabase.from("unprocessed_orders").delete().eq("id", id).eq("revision", revision).select("id").single();
+  if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
 }
 
 /** 삭제된 지 24시간 지난 게시글을 DB에서 완전 삭제 */
@@ -223,7 +227,7 @@ export async function deleteOldSoftDeletedUnprocessedOrders(): Promise<void> {
     .delete()
     .not("deleted_at", "is", null)
     .lt("deleted_at", cutoff);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
 }
 
 export async function reflectUnprocessedToPlan(
@@ -256,7 +260,8 @@ export async function reflectUnprocessedToPlan(
       reflected_plan_date: planDate,
     })
     .eq("id", unprocessedId);
-  return { planItem, ok: !error };
+  if (error) throw new Error("계획은 저장됐지만 주문 표시를 바꾸지 못했습니다. 파종계획을 확인해 주세요.");
+  return { planItem, ok: true };
 }
 
 /** 반영 취소: 파종계획에서 제거하고 미처리 주문을 반영 전 상태로 복구 */
@@ -267,7 +272,7 @@ export async function unreflectUnprocessedOrder(
     .from("sowing_plan_items")
     .delete()
     .eq("source_unprocessed_id", unprocessedId);
-  if (delError) throw new Error(delError.message);
+  if (delError) throw new Error(delError.code === "PGRST116" ? saveFailure(delError) : delError.message);
   const { error: updError } = await supabase
     .from("unprocessed_orders")
     .update({ reflected_at: null, reflected_plan_date: null })
@@ -278,6 +283,7 @@ export async function unreflectUnprocessedOrder(
 
 export async function updateSowingPlanItem(
   id: string,
+  revision: number,
   data: {
     plan_date?: string;
     orderer: string;
@@ -301,7 +307,7 @@ export async function updateSowingPlanItem(
   let result = await supabase
     .from("sowing_plan_items")
     .update(fullPayload)
-    .eq("id", id)
+    .eq("id", id).eq("revision", revision)
     .select()
     .single();
   if (result.error && isMissingNewColumnsError(result.error.message)) {
@@ -313,11 +319,11 @@ export async function updateSowingPlanItem(
     result = await supabase
       .from("sowing_plan_items")
       .update(legacyPayload)
-      .eq("id", id)
+      .eq("id", id).eq("revision", revision)
       .select()
       .single();
   }
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw new Error(result.error.code === "PGRST116" ? saveFailure(result.error) : result.error.message);
 
   if (data.plan_date && result.data) {
     const row = result.data as { source_unprocessed_id?: string | null };
@@ -335,23 +341,24 @@ export async function updateSowingPlanItem(
 }
 
 /** 파종계획 삭제. source_unprocessed_id가 있으면 해당 미처리 주문도 반영 전 상태로 복구 */
-export async function deleteSowingPlanItem(id: string): Promise<{
+export async function deleteSowingPlanItem(id: string, revision: number): Promise<{
   ok: boolean;
   sourceUnprocessedId: string | null;
 }> {
-  const { data: existing } = await supabase
+  const { data: existing, error: readError } = await supabase
     .from("sowing_plan_items")
     .select("source_unprocessed_id")
-    .eq("id", id)
+    .eq("id", id).eq("revision", revision)
     .single();
+  if (readError) throw new Error(saveFailure(readError));
   const sourceId = (existing as { source_unprocessed_id: string | null } | null)
     ?.source_unprocessed_id ?? null;
 
   const { error: delError } = await supabase
     .from("sowing_plan_items")
     .delete()
-    .eq("id", id);
-  if (delError) throw new Error(delError.message);
+    .eq("id", id).eq("revision", revision).select("id").single();
+  if (delError) throw new Error(delError.code === "PGRST116" ? saveFailure(delError) : delError.message);
 
   if (sourceId) {
     const { error: updError } = await supabase
@@ -367,10 +374,11 @@ export async function deleteSowingPlanItem(id: string): Promise<{
  *  연동된 미처리 주문(게시글)이 있으면 함께 영구 삭제하여,
  *  자동 삭제 후 게시글이 "미반영" 상태로 되살아나 빨간점/배지가 다시 켜지는 현상을 방지한다. */
 export async function deleteOldSowingPlanItems(beforeDate: string): Promise<void> {
-  const { data: oldItems } = await supabase
+  const { data: oldItems, error: oldError } = await supabase
     .from("sowing_plan_items")
     .select("id, source_unprocessed_id")
     .lt("plan_date", beforeDate);
+  if (oldError) throw oldError;
   const rows = (oldItems as { id: string; source_unprocessed_id: string | null }[]) ?? [];
   const sourceIds = Array.from(
     new Set(rows.map((r) => r.source_unprocessed_id).filter((id): id is string => !!id)),
@@ -426,8 +434,9 @@ export async function addOrdersFromPlanItems(
     };
     const { data, error } = await supabase.from("orders").insert(payload).select().single();
     if (error?.code === "23505") continue;
-    if (error) throw new Error(error.message);
-    if (data) results.push(data as Order);
+    if (error) throw new Error(error.code === "PGRST116" ? saveFailure(error) : error.message);
+    if (!data) throw new Error("현황 반영 결과를 확인할 수 없습니다.");
+    results.push(data as Order);
   }
   return results;
 }
@@ -440,11 +449,11 @@ export async function fetchPlanCountsByDate(
   const first = `${year}-${String(month).padStart(2, "0")}-01`;
   const last = new Date(year, month, 0);
   const lastStr = `${year}-${String(month).padStart(2, "0")}-${String(last.getDate()).padStart(2, "0")}`;
-  const { data } = await supabase
+  const data = await fetchPaged<{id:string;plan_date:string}>((start,end) => supabase
     .from("sowing_plan_items")
-    .select("plan_date")
+    .select("id,plan_date", {count:"exact"})
     .gte("plan_date", first)
-    .lte("plan_date", lastStr);
+    .lte("plan_date", lastStr).order("id").range(start,end));
   const rows = (data as { plan_date: string }[]) ?? [];
   const counts: Record<string, number> = {};
   for (const r of rows) {
@@ -452,4 +461,19 @@ export async function fetchPlanCountsByDate(
     counts[d] = (counts[d] ?? 0) + 1;
   }
   return counts;
+}
+
+
+/** Check each write separately so a failed item can be retried independently. */
+export async function reflectBatch(items: SowingPlanItem[], userId: string) {
+  const failed: SowingPlanItem[] = [];
+  let added = 0, skipped = 0;
+  for (const item of items) {
+    try {
+      const result = await addOrdersFromPlanItems([item], userId);
+      if (result.length) added++;
+      else skipped++;
+    } catch { failed.push(item); }
+  }
+  return { added, skipped, failed };
 }

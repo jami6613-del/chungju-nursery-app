@@ -2,7 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { CUSTOMER_PRESETS, getCustomerPreset, getOrdererForCertificate } from '../lib/certificatePresets';
+import { useDirectory, loadContact } from '../lib/certificatePresets';
 import type { Order } from '../types';
 import {
   appendOrders, blankStatement, blankStatementLine, canUseStatements, isUsedLine, lineAmount,
@@ -40,9 +40,10 @@ function PrintFrame({urls,frame,onReady}: {urls: string[]; frame: React.RefObjec
 export function TransactionStatementPage() {
   const {user,isLoading}=useAuth();
   const allowed=canUseStatements(user);
+  const {directory,presetNames,getOrdererForCertificate}=useDirectory(allowed);
   const [tab,setTab]=React.useState<'write'|'history'>('write');
   const [draft,setDraft]=React.useState<StatementDraft>(blankStatement);
-  const [names,setNames]=React.useState<string[]>(Object.keys(CUSTOMER_PRESETS));
+  const [names,setNames]=React.useState<string[]>(presetNames);
   const [sourceName,setSourceName]=React.useState('');
   const [dateType,setDateType]=React.useState<'shipping_date'|'sowing_date'>('shipping_date');
   const [shippedOnly,setShippedOnly]=React.useState(true);
@@ -71,10 +72,10 @@ export function TransactionStatementPage() {
   React.useEffect(()=>{
     if(!allowed)return;
     let active=true;
-    fetchStatementCustomerNames().then(list=>{if(active)setNames([...new Set([...Object.keys(CUSTOMER_PRESETS),...list])].sort((a,b)=>a.localeCompare(b,'ko')));})
+    fetchStatementCustomerNames().then(list=>{if(active)setNames([...new Set([...presetNames,...list])].sort((a,b)=>a.localeCompare(b,'ko')));})
       .catch(()=>{if(active)setNotice('주문자 목록을 불러오지 못했습니다. 이름을 직접 입력하거나 다시 접속해 주세요.');});
     return()=>{active=false;};
-  },[allowed]);
+  },[allowed,presetNames]);
   React.useEffect(()=>{const output=prepared?.output;return()=>{if(output)releaseStatementOutput(output);};},[prepared?.output]);
   const changed=React.useRef(false);
   const patch=(change: Partial<StatementDraft>)=>{changed.current=true;setDraft(prev=>({...prev,...change}));setError('');};
@@ -84,9 +85,12 @@ export function TransactionStatementPage() {
   },[]);
   const changeName=(name:string)=>{
     const request=++contactRequest.current;
-    const preset=getCustomerPreset(name);
-    patch({customerName:name,address:preset?.address || '',contact:preset?.contact || ''});
+    const preset=directory.has(name.trim());
+    patch({customerName:name,address:'',contact:''});
     setSourceName(getOrdererForCertificate(name));setCandidates(null);setSelected(new Set());setCrop('');
+    if(preset)void loadContact(name).then(info=>{
+      if(mounted.current && request===contactRequest.current)setDraft(prev=>({...prev,address:prev.address||info.address,contact:prev.contact||info.contact}));
+    }).catch(()=>{if(request===contactRequest.current)setNotice('고객 정보를 불러오지 못했습니다.');});
     if(!preset && name.trim())void fetchStatementContact(name.trim()).then(contact=>{
       if(mounted.current && request===contactRequest.current)setDraft(prev=>({...prev,contact}));
     }).catch(()=>{});

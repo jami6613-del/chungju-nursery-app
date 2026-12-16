@@ -1,9 +1,11 @@
+import { fetchPaged } from "./pagination";
 /** 시즌 작물 주문현황: 5개 화이트보드, 각 보드별 작물명 + 주문 항목들 (Supabase 공용 저장) */
 
 import { supabase } from "../supabaseClient";
 
 export interface SeasonOrderItem {
   id: string;
+  revision: number;
   boardIndex: number;
   orderer: string;
   variety: string;
@@ -15,6 +17,7 @@ export interface SeasonOrderItem {
 }
 
 export interface SeasonOrderData {
+  revisions: Record<number, number>;
   boards: Record<number, string>; // boardIndex -> crop name
   items: SeasonOrderItem[];
 }
@@ -22,6 +25,7 @@ export interface SeasonOrderData {
 function mapItem(row: Record<string, unknown>): SeasonOrderItem {
   const unit = row.quantity_unit === "포기" ? "포기" : "판";
   return {
+    revision: Number(row.revision),
     id: row.id as string,
     boardIndex: row.board_index as number,
     orderer: (row.orderer as string) ?? "",
@@ -50,32 +54,31 @@ function normalizeKoreanMobile(contact: string): string {
 export async function fetchSeasonOrderData(): Promise<SeasonOrderData> {
   const { data: boardsData, error: boardsError } = await supabase
     .from("season_orders_boards")
-    .select("board_index,crop_name");
+    .select("board_index,crop_name,revision");
   if (boardsError) throw boardsError;
+  const revisions: Record<number,number> = {};
   const boards: Record<number, string> = {};
-  for (const row of (boardsData as { board_index: number; crop_name: string }[]) ?? []) {
+  for (const row of (boardsData as { board_index: number; crop_name: string; revision: number }[]) ?? []) {
+    revisions[row.board_index] = row.revision;
     boards[row.board_index] = row.crop_name ?? "";
   }
 
-  const { data: itemsData, error: itemsError } = await supabase
-    .from("season_orders_items")
-    .select("*")
-    .order("created_at", { ascending: true });
-  if (itemsError) throw itemsError;
-  const items = ((itemsData as Record<string, unknown>[]) ?? []).map(mapItem);
-  return { boards, items };
+  const items = await fetchPaged((start,end) => supabase.from("season_orders_items")
+    .select("*", { count: "exact" }).order("created_at").order("id").range(start,end));
+  return { boards, revisions, items: items.map(mapItem) };
 }
 
 export async function setBoardCropName(
   boardIndex: number,
   cropName: string,
+  revision: number,
   userId?: string,
 ): Promise<void> {
   // The five boards persist through rollover. No client should re-create them.
   const { error } = await supabase
     .from("season_orders_boards")
     .update({ crop_name: cropName.trim(), updated_at: new Date().toISOString(), updated_by: userId ?? null })
-    .eq("board_index", boardIndex)
+    .eq("board_index", boardIndex).eq("revision", revision)
     .select("board_index")
     .single();
   if (error) throw error;
@@ -103,15 +106,17 @@ export async function addSeasonOrderItem(
     updated_by: userId ?? null,
     updated_at: new Date().toISOString(),
   };
-  const { data } = await supabase.from("season_orders_items").insert(payload).select().single();
-  return mapItem((data as Record<string, unknown>) ?? payload);
+  const { data, error } = await supabase.from("season_orders_items").insert(payload).select().single();
+  if (error || !data) throw error ?? new Error();
+  return mapItem(data);
 }
 
 export async function updateSeasonOrderItem(
   id: string,
+  revision: number,
   updates: Partial<Pick<SeasonOrderItem, "orderer" | "variety" | "quantity" | "quantity_unit" | "contact" | "note" | "sold">>,
   userId?: string,
-): Promise<SeasonOrderItem | null> {
+): Promise<SeasonOrderItem> {
   const payload: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
     updated_by: userId ?? null,
@@ -124,12 +129,13 @@ export async function updateSeasonOrderItem(
   if (updates.note != null) payload.note = String(updates.note);
   if (updates.sold != null) payload.sold = updates.sold === true;
 
-  const { data } = await supabase.from("season_orders_items").update(payload).eq("id", id).select().single();
-  if (!data) return null;
+  const { data, error } = await supabase.from("season_orders_items").update(payload).eq("id", id).eq("revision", revision).select().single();
+  if (error || !data) throw error ?? new Error();
   return mapItem(data as Record<string, unknown>);
 }
 
-export async function deleteSeasonOrderItem(id: string): Promise<boolean> {
-  const { error } = await supabase.from("season_orders_items").delete().eq("id", id);
+export async function deleteSeasonOrderItem(id: string, revision: number): Promise<boolean> {
+  const { error } = await supabase.from("season_orders_items").delete().eq("id", id).eq("revision", revision).select("id").single();
+  if (error) throw error;
   return !error;
 }

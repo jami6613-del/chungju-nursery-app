@@ -13,11 +13,11 @@ async function assets(): Promise<HTMLImageElement> {
     ]);
     faces.forEach(face=>document.fonts.add(face));
     const stamp=new Image();
-    stamp.src='/stamp.png';
+    stamp.src=await (await import('./certificatePresets')).loadStamp();
     await stamp.decode();
     return stamp;
   })().catch(error=>{assetsPromise=null;throw error;});
-  return assetsPromise;
+  try { return await assetsPromise; } finally { assetsPromise=null; }
 }
 function font(ctx: CanvasRenderingContext2D, size: number, bold=false) {
   ctx.font=`${bold?'700':'400'} ${size*25.4/72}px ${FONT}, sans-serif`;
