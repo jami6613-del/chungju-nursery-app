@@ -14,6 +14,11 @@ export function canManageMembers(user: AppUser | null) {
   return user?.role_level === 0;
 }
 
+/** 정식 공개 전까지 메뉴와 직접 주소에 동일하게 적용한다. */
+export function canOpenStatementDraft(user: AppUser | null) {
+  return user?.is_approved === true && user.role_level === 0;
+}
+
 /** 엑셀 추출: 최고관리자(Lv0)만 */
 export function canExportExcel(user: AppUser | null) {
   return user?.role_level === 0;

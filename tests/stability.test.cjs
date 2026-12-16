@@ -377,7 +377,7 @@ test('snow stays decorative and the snowball game is limited to landscapes', () 
   }
 });
 
-test('winter menu shows all six labels and keeps the existing role restrictions', () => {
+test('all six menu tiles stay visible and only Lv0 can open the statement draft', () => {
   const permissions = loadSource('src/lib/permissions.ts');
   const scene = loadSource('src/components/WinterScene.tsx');
   const { AutumnFriends } = loadSource('src/components/AutumnFriends.tsx', { mocks: { './WinterScene': scene } });
@@ -397,10 +397,56 @@ test('winter menu shows all six labels and keeps the existing role restrictions'
     const html = renderToStaticMarkup(React.createElement(MainMenuPage));
     assert.match(html, /winter-yard/);
     const menu = html.split('grid-cols-2')[1].split('</section>')[0];
-    const actions = [...menu.matchAll(/<button\b[^>]*>(.*?)<\/button>/gs)].map(m => m[1].replace(/<[^>]+>/g, ''));
+    const buttons = [...menu.matchAll(/<button\b([^>]*)>(.*?)<\/button>/gs)];
+    const draftButton = buttons.find(m => m[2].includes('거래명세서 출력'));
+    assert.ok(draftButton);
+    assert.equal(/\bdisabled\b/.test(draftButton[1]), role_level !== 0);
+    if (role_level !== 0) assert.match(draftButton[1], /grayscale/);
+    const actions = buttons.filter(m => !/\bdisabled\b/.test(m[1])).map(m => m[2].replace(/<[^>]+>/g, ''));
     assert.equal((menu.match(/autumn-menu-tile/g) || []).length, 6);
     assert.deepEqual(actions, ['파종 및 출하현황', '주문 및 파종계획', '육묘확인서 발급',
-      ...(role_level <= 1 ? ['거래명세서 출력'] : []), '시즌 작물 주문현황',
+      ...(role_level === 0 ? ['거래명세서 출력'] : []), '시즌 작물 주문현황',
       ...(role_level === 0 ? ['관리자 메뉴'] : [])]);
   }
+});
+
+test('statement draft route waits for approval and redirects staff before mounting', () => {
+  const permissions = loadSource('src/lib/permissions.ts');
+  let state;
+  const { StatementDraftRoute } = loadSource('src/App.tsx', {
+    names: ['StatementDraftRoute'],
+    globals: {
+      React, ...permissions, useAuth: () => state,
+      Navigate: ({ to }) => 'redirect=' + to, TransactionStatementPage: () => 'draft-view',
+    },
+  });
+  function view(user, isLoading = false) {
+    state = { user, isLoading };
+    return renderToStaticMarkup(React.createElement(StatementDraftRoute));
+  }
+  assert.match(view(null, true), /불러오는 중/);
+  assert.equal(view(null), 'redirect=/');
+  assert.equal(view({ role_level: 0, is_approved: false }), 'redirect=/');
+  for (const role_level of [1, 2, 3]) {
+    assert.equal(view({ role_level, is_approved: true }), 'redirect=/menu');
+  }
+  assert.match(view({ role_level: 0, is_approved: true }), /draft-view/);
+});
+
+test('empty shared season boards stay empty and a failed read is distinguishable', async () => {
+  let failed = false;
+  const supabase = { from(table) {
+    const result = { data: failed ? null : [], error: failed ? new Error('offline') : null };
+    return { select: () => table === 'season_orders_boards' ? result : { order: async () => result } };
+  } };
+  const api = loadSource('src/lib/seasonOrdersApi.ts', {
+    mocks: { '../supabaseClient': { supabase } },
+    globals: { localStorage: { getItem: () => { throw new Error('legacy storage read'); } } },
+  });
+  const data = await api.fetchSeasonOrderData();
+  assert.equal(data.items.length, 0);
+  assert.equal(Object.keys(data.boards).length, 0);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8'), /migrateLegacyLocalToSupabase/);
+  failed = true;
+  await assert.rejects(api.fetchSeasonOrderData(), /offline/);
 });

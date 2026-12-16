@@ -32,14 +32,13 @@ import { TextField, SelectField, PrimaryButton, SecondaryButton } from "./compon
 import { fetchDailyTodos, saveDailyTodos, type DailyTodoItem } from "./lib/dailyTodosApi";
 import {
   fetchSeasonOrderData,
-  migrateLegacyLocalToSupabase,
   setBoardCropName,
   addSeasonOrderItem,
   updateSeasonOrderItem,
   deleteSeasonOrderItem,
   type SeasonOrderItem,
 } from "./lib/seasonOrdersApi";
-import { ROLE_LABEL, ROLE_LEVELS, canRequestEdits, canWriteOrders, canReflectToPlan, canAddPlanItem, canEditDailyTodos, canExportExcel, canIssueCertificate } from "./lib/permissions";
+import { ROLE_LABEL, ROLE_LEVELS, canRequestEdits, canWriteOrders, canReflectToPlan, canAddPlanItem, canEditDailyTodos, canExportExcel, canIssueCertificate, canOpenStatementDraft } from "./lib/permissions";
 import { fetchPendingApprovalUsers, approveUser, fetchApprovedUsers } from "./lib/approvalApi";
 import { savePushSubscription } from "./lib/pushApi";
 import { updateMyName } from "./lib/userApi";
@@ -1142,7 +1141,7 @@ function DashboardPage() {
           ))}
         </div>
         <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">
-          권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)
+          권한에 관해서는 최고관리자에게 문의해 주세요.
         </p>
       </Modal>
 
@@ -2458,7 +2457,7 @@ function MainMenuPage() {
       key: "statements",
       title: "거래명세서 출력",
       to: "/statements",
-      disabled: !user.is_approved || !canWriteOrders(user),
+      disabled: !canOpenStatementDraft(user),
       icon: (
         <svg viewBox="0 0 40 40" className="h-11 w-11 text-orange-800" aria-hidden="true">
           <rect x="8" y="5" width="24" height="30" rx="3" fill="currentColor" opacity="0.15" />
@@ -2521,7 +2520,7 @@ function MainMenuPage() {
               충주 친환경 육묘장
             </div>
             <div className="hidden text-xs text-autumn-secondary sm:block">
-              제작자 : 정효조(010-2604-6588 / jami6613@gmail.com)
+              앱 관련 문의는 최고관리자에게 문의해 주세요.
             </div>
           </div>
           <div className="autumn-menu-account flex flex-shrink-0 items-center justify-end gap-1.5 text-right text-xs sm:gap-3 sm:text-base">
@@ -2557,7 +2556,7 @@ function MainMenuPage() {
           ))}
         </div>
         <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">
-          권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)
+          권한에 관해서는 최고관리자에게 문의해 주세요.
         </p>
       </Modal>
 
@@ -2826,6 +2825,13 @@ function MainMenuPage() {
                 </div>
               );
 
+              if (disabled && tile.key === "statements") {
+                return (
+                  <button key={tile.key} type="button" disabled title="준비 중" className="cursor-not-allowed text-left grayscale">
+                    {content}
+                  </button>
+                );
+              }
               if (disabled) {
                 return (
                   <div key={tile.key} className="cursor-not-allowed">
@@ -3065,40 +3071,60 @@ function SeasonOrdersPage() {
 
   const [varietySuggestOpen, setVarietySuggestOpen] = React.useState(false);
 
+  const loadSequence = React.useRef(0);
+  const [seasonLoadError, setSeasonLoadError] = React.useState(false);
   const loadData = React.useCallback(async () => {
-    const next = await fetchSeasonOrderData();
-    setData(next);
+    const request = ++loadSequence.current;
+    try {
+      const next = await fetchSeasonOrderData();
+      if (request !== loadSequence.current) return;
+      setData(next);
+      setSeasonLoadError(false);
+    } catch {
+      if (request === loadSequence.current) setSeasonLoadError(true);
+    }
   }, []);
 
   React.useEffect(() => {
-    void (async () => {
-      // Supabase가 비어있고(처음 설치), 기존 기기에 localStorage 데이터가 있으면 1회 자동 이관
-      const current = await fetchSeasonOrderData();
-      const hasAny = current.items.length > 0 || Object.values(current.boards).some((v) => (v || "").trim() !== "");
-      if (!hasAny) {
-        const res = await migrateLegacyLocalToSupabase(user?.id);
-        if (res.migrated) {
-          const after = await fetchSeasonOrderData();
-          setData(after);
-          return;
-        }
-      }
-      setData(current);
-    })();
-  }, [user?.id]);
+    if (!user?.id) return;
+    // 공용 보드가 비어 있는 것도 정상이다. 과거 기기 자료를 다시 올리지 않는다.
+    void loadData();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadData();
+    };
+    let lastDate = getKoreaPlanDate();
+    const checkDate = window.setInterval(() => {
+      const date = getKoreaPlanDate();
+      if (date === lastDate) return;
+      lastDate = date;
+      onVisible();
+    }, 60_000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      loadSequence.current++;
+      window.clearInterval(checkDate);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [user?.id, loadData]);
 
   const handleCropNameOpen = (boardIndex: number) => {
     setCropNameBoardIndex(boardIndex);
     setCropNameInput(data.boards[boardIndex] ?? "");
   };
 
-  const handleCropNameSave = () => {
-    if (cropNameBoardIndex === null) return;
-    void (async () => {
+  const [savingCropName, setSavingCropName] = React.useState(false);
+  const handleCropNameSave = async () => {
+    if (cropNameBoardIndex === null || savingCropName) return;
+    setSavingCropName(true);
+    try {
       await setBoardCropName(cropNameBoardIndex, cropNameInput, user?.id);
+      setCropNameBoardIndex(null);
       await loadData();
-    })();
-    setCropNameBoardIndex(null);
+    } catch {
+      alert("작물명을 저장하지 못했습니다. 다시 시도해 주세요.");
+    } finally {
+      setSavingCropName(false);
+    }
   };
 
   const handleAddOpen = (boardIndex: number) => {
@@ -3231,6 +3257,12 @@ function SeasonOrdersPage() {
             </button>
           </div>
         </div>
+        {seasonLoadError && (
+          <div role="alert" className="mt-2 text-sm text-red-800">
+            최신 시즌 주문을 불러오지 못했습니다.
+            <button type="button" onClick={() => void loadData()} className="ml-2 font-semibold underline">다시 시도</button>
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <input
@@ -3277,7 +3309,7 @@ function SeasonOrdersPage() {
             <div key={level}>{ROLE_LABEL[level]}{level === user.role_level && <span className="ml-1 text-amber-700">* 현재 나의 등급입니다.</span>}</div>
           ))}
         </div>
-        <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)</p>
+        <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">권한에 관해서는 최고관리자에게 문의해 주세요.</p>
       </Modal>
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden px-2 pt-2 pb-2">
@@ -3391,7 +3423,7 @@ function SeasonOrdersPage() {
       <Modal
         open={cropNameBoardIndex !== null}
         title="작물명 입력"
-        onClose={() => setCropNameBoardIndex(null)}
+        onClose={() => { if (!savingCropName) setCropNameBoardIndex(null); }}
       >
         <p className="mb-3 text-sm text-autumn-secondary">작물명을 입력하세요</p>
         <input
@@ -3403,8 +3435,8 @@ function SeasonOrdersPage() {
           autoFocus
         />
         <div className="flex justify-end gap-2">
-          <SecondaryButton onClick={() => setCropNameBoardIndex(null)}>취소</SecondaryButton>
-          <PrimaryButton onClick={handleCropNameSave}>저장</PrimaryButton>
+          <SecondaryButton disabled={savingCropName} onClick={() => setCropNameBoardIndex(null)}>취소</SecondaryButton>
+          <PrimaryButton disabled={savingCropName} onClick={handleCropNameSave}>저장</PrimaryButton>
         </div>
       </Modal>
 
@@ -4200,7 +4232,7 @@ function PlanningPage() {
           ))}
         </div>
         <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">
-          권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)
+          권한에 관해서는 최고관리자에게 문의해 주세요.
         </p>
       </Modal>
 
@@ -5396,7 +5428,7 @@ function CertificatePage() {
             <div key={level}>{ROLE_LABEL[level]}{level === user.role_level && <span className="ml-1 text-amber-700">* 현재 나의 등급입니다.</span>}</div>
           ))}
         </div>
-        <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)</p>
+        <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">권한에 관해서는 최고관리자에게 문의해 주세요.</p>
       </Modal>
       <main className="flex flex-1 flex-col items-center justify-center px-6 py-8">
         <button
@@ -5877,7 +5909,7 @@ function AdminPage() {
           ))}
         </div>
         <p className="mt-4 border-t border-autumn-border pt-3 text-xs text-autumn-secondary">
-          권한에 관한 문의는 최고관리자에게 문의바랍니다 (정효조 / 010-2604-6588)
+          권한에 관해서는 최고관리자에게 문의해 주세요.
         </p>
       </Modal>
       <main className="flex flex-1 flex-col items-center justify-center px-6 py-8">
@@ -6185,6 +6217,18 @@ function AdminStaffPage() {
   );
 }
 
+function StatementDraftRoute() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <div className="p-6">불러오는 중…</div>;
+  if (!user?.is_approved) return <Navigate to="/" replace />;
+  if (!canOpenStatementDraft(user)) return <Navigate to="/menu" replace />;
+  return (
+    <React.Suspense fallback={<div className="p-6">거래명세서 기능을 여는 중…</div>}>
+      <TransactionStatementPage />
+    </React.Suspense>
+  );
+}
+
 function AppRoutes() {
   return (
     <Routes>
@@ -6193,7 +6237,7 @@ function AppRoutes() {
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/planning" element={<PlanningPage />} />
       <Route path="/certificate" element={<CertificatePage />} />
-      <Route path="/statements" element={<React.Suspense fallback={<div className="p-6">거래명세서 기능을 여는 중…</div>}><TransactionStatementPage /></React.Suspense>} />
+      <Route path="/statements" element={<StatementDraftRoute />} />
       <Route path="/season-orders" element={<SeasonOrdersPage />} />
       <Route path="/admin" element={<AdminPage />} />
       <Route path="/admin/approvals" element={<AdminApprovalsPage />} />
