@@ -17,14 +17,50 @@ export function canUseQuickCertificate(user: AppUser | null, verifiedActorId: st
   return canIssueCertificate(user) && verifiedActorId !== null && user?.id === verifiedActorId;
 }
 
-export function parseQuickCertificateCommand(command: string, availableYears: readonly number[]) {
-  // 한 해 전체·전체 품목만 지원한다. 모호한 자연어는 자동으로 추측하지 않는다.
-  const match = /^\s*(\d{4})년?\s*\|\s*([^|\r\n]{1,100})\s*$/u.exec(command);
-  if (!match) throw new Error("입력 형식: 연도 | 고객명 (예: 2026 | 예시농가)");
-  const year = Number(match[1]);
-  const customerName = match[2].trim();
-  if (!customerName || !availableYears.includes(year)) throw new Error("고객명과 조회 가능한 연도를 확인해 주세요.");
-  return { year, customerName, dateFrom: `${year}-01-01`, dateTo: `${year}-12-31`, cropAll: true, selectedCrops: [] as string[] };
+export type QuickCertificateRequest = {
+  year: number; customerName: string; dateFrom: string; dateTo: string;
+  cropAll: boolean; selectedCrops: string[];
+};
+
+function isValidCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function parseQuickCertificateCommand(command: string, availableYears: readonly number[]): QuickCertificateRequest {
+  // 명령은 연도 또는 같은 연도 안의 날짜 범위 | 고객명 | 선택 품목(생략 가능).
+  // 모호한 자연어·잘못된 날짜는 추측하지 않고 중단한다.
+  const syntaxError = "입력 형식: 연도 또는 시작일..종료일 | 고객명 | 품목(선택)";
+  if (/[\r\n]/.test(command) || command.length > 600) throw new Error(syntaxError);
+  const parts = command.split("|").map(part => part.trim());
+  if (parts.length < 2 || parts.length > 3 || parts.some(part => !part)) throw new Error(syntaxError);
+  const [period, customerName, crops] = parts;
+  if (customerName.length > 100) throw new Error(syntaxError);
+  const fullYear = /^(\d{4})년?$/.exec(period);
+  const range = /^(\d{4}-\d{2}-\d{2})\s*\.\.\s*(\d{4}-\d{2}-\d{2})$/.exec(period);
+  if (!fullYear && !range) throw new Error(syntaxError);
+  const year = Number(fullYear?.[1] ?? range![1].slice(0, 4));
+  const dateFrom = fullYear ? `${year}-01-01` : range![1];
+  const dateTo = fullYear ? `${year}-12-31` : range![2];
+  if (!availableYears.includes(year)) throw new Error("조회 가능한 연도를 확인해 주세요.");
+  if (!isValidCalendarDate(dateFrom) || !isValidCalendarDate(dateTo) ||
+      dateFrom.slice(0, 4) !== dateTo.slice(0, 4) || dateFrom > dateTo) {
+    throw new Error("같은 연도 안에서 올바른 시작일과 종료일을 입력해 주세요.");
+  }
+  const allNames = ["전체", "작물 전체", "전체 작물"];
+  const cropAll = !crops || allNames.includes(crops);
+  const selected = cropAll ? [] : crops.split(",").map(c => c.trim());
+  if (selected.some(c => !c || c.length > 100 || allNames.includes(c))) throw new Error("품목명을 쉼표로 구분해 입력해 주세요.");
+  return { year, customerName, dateFrom, dateTo, cropAll, selectedCrops: Array.from(new Set(selected)) };
+}
+
+/** 요청 품목이 일부만 발급되는 사고를 막기 위해 모든 선택 품목이 실제로 존재해야 한다. */
+export function assertQuickCropsPresent(request: QuickCertificateRequest, rows: readonly { crop_name: string }[]) {
+  if (request.cropAll) return;
+  const present = new Set(rows.map(row => row.crop_name?.trim()));
+  const missing = request.selectedCrops.filter(c => !present.has(c));
+  if (missing.length) throw new Error(`선택 기간에 주문이 없는 품목: ${missing.join(", ")}. 기간 또는 품목명을 확인해 주세요.`);
 }
 
 export function hasCompleteCertificateContact(contact: { address?: string; birthId?: string; businessNumber?: string; contact?: string }) {

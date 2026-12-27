@@ -532,7 +532,7 @@ test('quick certificate command only accepts an exact registered year and one cu
   assert.equal(result.year,2026); assert.equal(result.customerName,'예시농가');
   assert.equal(result.dateFrom,'2026-01-01'); assert.equal(result.dateTo,'2026-12-31');
   assert.equal(result.cropAll,true); assert.equal(result.selectedCrops.length,0);
-  for (const invalid of ['','2026','2027 | 예시농가','2026 | ','2026 | 고객1 | 고객2','2026 | 고객\n다른고객','2026 | '+ '가'.repeat(101)]) {
+  for (const invalid of ['','2026','2027 | 예시농가','2026 | ','2026 | 고객1 | 골드 | 아욱','2026 | 고객\n다른고객','2026 | '+ '가'.repeat(101)]) {
     assert.throws(() => q.parseQuickCertificateCommand(invalid,[2026]), undefined, invalid);
   }
   const {matchesCertificate}=loadSource('src/CertificatePage.tsx',{names:['matchesCertificate']});
@@ -557,4 +557,32 @@ test('quick certificate respects approved existing permissions and dedicated ide
   assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'010',businessNumber:'123-45-67890'}),true);
   assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'',birthId:'650101-1'}),false);
   assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'010',birthId:'650101-1',businessNumber:'123'}),false);
+});
+
+test('quick certificate allows a single crop, multiple crops and exact date range', () => {
+  const p=loadSource('src/lib/permissions.ts');
+  const q=loadSource('src/lib/quickCertificate.ts',{mocks:{'./permissions':p}});
+  const {matchesCertificate}=loadSource('src/CertificatePage.tsx',{names:['matchesCertificate']});
+  const rows=[
+    {customer_name:'주문자',crop_name:'골드',sowing_date:'2026-03-31'},
+    {customer_name:'주문자',crop_name:'골드',sowing_date:'2026-04-01'},
+    {customer_name:'주문자',crop_name:'아욱',sowing_date:'2026-06-30'},
+    {customer_name:'주문자',crop_name:'골드',sowing_date:'2026-07-01'},
+    {customer_name:'주문자',crop_name:'다른작물',sowing_date:'2026-05-01'},
+    {customer_name:'다른농가',crop_name:'골드',sowing_date:'2026-05-01'},
+  ];
+  const one=q.parseQuickCertificateCommand('2026 | 예시농가 | 골드',[2026]);
+  assert.equal(one.cropAll,false); assert.deepEqual(Array.from(one.selectedCrops),['골드']);
+  assert.equal(rows.filter(o=>matchesCertificate(o,one,'주문자')).length,3);
+  const two=q.parseQuickCertificateCommand('2026-04-01..2026-06-30 | 예시농가 | 골드, 아욱, 골드',[2026]);
+  assert.deepEqual(Array.from(two.selectedCrops),['골드','아욱']);
+  assert.equal(two.dateFrom,'2026-04-01'); assert.equal(two.dateTo,'2026-06-30');
+  const filtered=rows.filter(o=>matchesCertificate(o,two,'주문자'));
+  assert.deepEqual(filtered.map(o=>o.crop_name),['골드','아욱']);
+  assert.doesNotThrow(()=>q.assertQuickCropsPresent(two,filtered));
+  assert.throws(()=>q.assertQuickCropsPresent(two,filtered.slice(0,1)),/아욱/);
+  const all=q.parseQuickCertificateCommand('2026-04-01..2026-06-30 | 예시농가 | 전체 작물',[2026]);
+  assert.equal(all.cropAll,true); assert.equal(rows.filter(o=>matchesCertificate(o,all,'주문자')).length,3);
+  assert.doesNotThrow(()=>q.parseQuickCertificateCommand('2024-02-29..2024-02-29 | 예시농가 | 골드',[2024]));
+  for(const bad of ['2026-02-29..2026-03-01 | 예시농가','2026-04-31..2026-05-01 | 예시농가','2026-06-30..2026-04-01 | 예시농가','2025-12-01..2026-02-01 | 예시농가','2026 | 예시농가 | 골드,', '2026 | 예시농가 | 전체,골드', '2026 | 예시농가 | ', '2026 | 예시농가 | 골드\n아욱']) assert.throws(()=>q.parseQuickCertificateCommand(bad,[2025,2026]),undefined,bad);
 });

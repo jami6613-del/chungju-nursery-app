@@ -11,7 +11,7 @@ import { createCertificatePdf,ordersToRows,type CertificateInput } from "./lib/c
 import { useOrders } from "./hooks/useOrders";
 import { useDirectory,loadContact,loadStamp } from "./lib/certificatePresets";
 import { CertificateContent } from "./components/CertificateContent";
-import { canUseQuickCertificate,isQuickCertificateActor,parseQuickCertificateCommand,hasCompleteCertificateContact } from "./lib/quickCertificate";
+import { canUseQuickCertificate,isQuickCertificateActor,parseQuickCertificateCommand,assertQuickCropsPresent,hasCompleteCertificateContact } from "./lib/quickCertificate";
 
 import { formatDateTimeKO } from "./shared";
 
@@ -64,6 +64,7 @@ export function CertificatePage() {
     rows: ReturnType<typeof ordersToRows>;
     year: number;
     quick?: boolean;
+    quickPeriod?: { dateFrom: string; dateTo: string };
   } | null>(null);
   const previewCertRef = React.useRef<HTMLDivElement | null>(null);
   const previewWrapRef = React.useRef<HTMLDivElement | null>(null);
@@ -227,7 +228,8 @@ export function CertificatePage() {
       if (!directory.has(request.customerName)) throw new Error("등록된 고객명이 아닙니다. 일반 발급 화면에서 고객정보를 확인해 주세요.");
       const orderer = getOrdererForCertificate(request.customerName);
       const matches = orders.filter(o => matchesCertificate(o, request, orderer));
-      if (!matches.length) throw new Error("해당 연도에 일치하는 주문이 없습니다.");
+      assertQuickCropsPresent(request, matches);
+      if (!matches.length) throw new Error("선택 기간에 일치하는 주문이 없습니다.");
       const info = await loadContact(request.customerName);
       if (!hasCompleteCertificateContact(info)) throw new Error("고객정보가 불완전합니다. 일반 발급 화면에서 확인해 주세요.");
       const issueDate = getInitialFormState().issueDate;
@@ -237,10 +239,10 @@ export function CertificatePage() {
         birthId: info.businessNumber ? "" : (info.birthId ?? ""),
         businessNumber: info.businessNumber || undefined,
         contact: info.contact.trim(),
-        cropName: null,
+        cropName: request.cropAll ? null : request.selectedCrops.join(", "),
         issueDate,
       };
-      setPreviewCertData({ input, rows: ordersToRows(matches), year: request.year, quick: true });
+      setPreviewCertData({ input, rows: ordersToRows(matches), year: request.year, quick: true, quickPeriod: { dateFrom: request.dateFrom, dateTo: request.dateTo } });
       setPreviewOpen(true);
     } catch (error) {
       setQuickError(error instanceof Error ? error.message : "빠른 발급 준비에 실패했습니다.");
@@ -338,10 +340,11 @@ export function CertificatePage() {
         {canUseQuickCertificate(user, verifiedQuickActorId) && (
           <form onSubmit={handleQuickCertificate} className="mt-5 w-full max-w-sm rounded-xl border border-autumn-border bg-autumn-surface p-4 text-autumn-ink">
             <h2 className="mb-1 font-bold">글라도스 빠른 발급</h2>
-            <p className="mb-3 text-xs text-autumn-secondary">등록된 고객의 선택 연도 전체 작물 내역서. 연도와 고객명만 입력하세요.</p>
+            <p className="mb-3 text-xs text-autumn-secondary">등록된 고객의 전체 작물, 지정 품목 또는 지정 기간 내역서. 연도 또는 날짜 범위와 고객명, 선택 품목을 입력하세요.</p>
+            <p className="mb-2 text-xs text-autumn-secondary">연간 전체: 2026 | 예시농가<br />특정 품목: 2026 | 예시농가 | 골드, 아욱<br />기간 지정: 2026-04-01..2026-06-30 | 예시농가 | 골드</p>
             <label htmlFor="quick-certificate-command" className="mb-1 block text-sm font-medium">발급 명령</label>
-            <input id="quick-certificate-command" className="w-full rounded-lg border border-autumn-border bg-autumn-surface px-3 py-2 text-autumn-ink" value={quickCommand} placeholder="2026 | 예시농가" autoComplete="off" maxLength={110} disabled={quickBusy} onChange={e => { setQuickCommand(e.target.value); setQuickError(""); }} />
-            <button type="submit" className="mt-3 w-full rounded-lg bg-lime-700 px-3 py-2 font-semibold text-white hover:bg-lime-800 disabled:opacity-50" disabled={quickBusy || loading || loadError || status !== "ready" || !quickCommand.trim()}>{quickBusy ? "내역서 준비 중…" : "전체 연도 미리보기"}</button>
+            <input id="quick-certificate-command" className="w-full rounded-lg border border-autumn-border bg-autumn-surface px-3 py-2 text-autumn-ink" value={quickCommand} placeholder="2026 | 예시농가" autoComplete="off" maxLength={600} disabled={quickBusy} onChange={e => { setQuickCommand(e.target.value); setQuickError(""); }} />
+            <button type="submit" className="mt-3 w-full rounded-lg bg-lime-700 px-3 py-2 font-semibold text-white hover:bg-lime-800 disabled:opacity-50" disabled={quickBusy || loading || loadError || status !== "ready" || !quickCommand.trim()}>{quickBusy ? "내역서 준비 중…" : "조건별 미리보기"}</button>
             {quickError && <p role="alert" className="mt-2 text-sm text-red-700">{quickError}</p>}
             {(loadError || status === "failed") && <button type="button" className="mt-2 text-sm text-red-700 underline" onClick={() => { retry(); void reload(); }}>조회 실패 · 다시 불러오기</button>}
             {(loading || status === "loading") && <p role="status" className="mt-2 text-sm text-autumn-secondary">주문 및 고객정보 확인 중…</p>}
@@ -699,7 +702,7 @@ export function CertificatePage() {
                 </div>
               </div>
             )}
-            {previewCertData?.quick && <p role="status" className="absolute left-0 top-1 text-xs text-autumn-secondary">{previewCertData.year}년 · {previewCertData.input.customerName} · {previewCertData.rows.length}건</p>}
+            {previewCertData?.quick && <p role="status" className="mb-2 min-h-[3rem] break-words pr-24 text-xs text-autumn-secondary">{previewCertData.year}년 · {previewCertData.input.customerName} · {previewCertData.rows.length}건<br />{previewCertData.quickPeriod?.dateFrom}부터 {previewCertData.quickPeriod?.dateTo}까지 · {previewCertData.input.cropName || "전체 작물"}</p>}
             <div className="absolute right-0 top-0 z-10">
               <button
                 type="button"
@@ -710,7 +713,7 @@ export function CertificatePage() {
                 {canIssueCertificate(user) ? "발급" : "미리보기 전용"}
               </button>
             </div>
-            <div className="flex max-h-[70vh] justify-center overflow-auto pt-12 pb-4">
+            <div className={`flex max-h-[70vh] justify-center overflow-auto pb-4 ${previewCertData?.quick ? "pt-2" : "pt-12"}`}>
               {previewCertData && stampDataUrl && (
                 <div
                   ref={previewWrapRef}
