@@ -524,3 +524,37 @@ test('todo updates require the original version and cannot silently overwrite an
   await assert.rejects(saveDailyTodos('2026-02-07',[],'user',2),e=>e.code==='PGRST116');
   assert.deepEqual(args,[['todo_date','2026-02-07'],['revision',2]]);
 });
+
+test('quick certificate command only accepts an exact registered year and one customer', () => {
+  const p = loadSource('src/lib/permissions.ts');
+  const q = loadSource('src/lib/quickCertificate.ts', { mocks: { './permissions': p } });
+  const result = q.parseQuickCertificateCommand(' 2026년 | 예시농가 ', [2025,2026]);
+  assert.equal(result.year,2026); assert.equal(result.customerName,'예시농가');
+  assert.equal(result.dateFrom,'2026-01-01'); assert.equal(result.dateTo,'2026-12-31');
+  assert.equal(result.cropAll,true); assert.equal(result.selectedCrops.length,0);
+  for (const invalid of ['','2026','2027 | 예시농가','2026 | ','2026 | 고객1 | 고객2','2026 | 고객\n다른고객','2026 | '+ '가'.repeat(101)]) {
+    assert.throws(() => q.parseQuickCertificateCommand(invalid,[2026]), undefined, invalid);
+  }
+  const {matchesCertificate}=loadSource('src/CertificatePage.tsx',{names:['matchesCertificate']});
+  const rows=[{customer_name:'예시농가',crop_name:'케일',sowing_date:'2026-01-01'},{customer_name:'예시농가',crop_name:'골드',sowing_date:'2026-12-31'},{customer_name:'예시농가',crop_name:'골드',sowing_date:'2025-12-31'},{customer_name:'다른농가',crop_name:'케일',sowing_date:'2026-01-01'}];
+  assert.equal(rows.filter(o=>matchesCertificate(o,result,'예시농가')).length,2);
+});
+
+test('quick certificate respects approved existing permissions and dedicated identity', async () => {
+  const p=loadSource('src/lib/permissions.ts');
+  const crypto = require('node:crypto');
+  const q=loadSource('src/lib/quickCertificate.ts',{mocks:{'./permissions':p},globals:{crypto:crypto.webcrypto, TextEncoder}});
+  const id='synthetic-test-actor';
+  const digest=crypto.createHash('sha256').update(id).digest('hex');
+  assert.equal(await q.isQuickCertificateActor(id,digest),true);
+  assert.equal(await q.isQuickCertificateActor('another',digest),false);
+  assert.equal(q.canUseQuickCertificate(null,id),false);
+  for(const role_level of [0,1,2,3]) for(const is_approved of [true,false]) {
+    assert.equal(q.canUseQuickCertificate({id,role_level,is_approved},id),is_approved && role_level<=1);
+    assert.equal(q.canUseQuickCertificate({id:'another',role_level,is_approved},id),false);
+  }
+  assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'010',birthId:'650101-1'}),true);
+  assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'010',businessNumber:'123-45-67890'}),true);
+  assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'',birthId:'650101-1'}),false);
+  assert.equal(q.hasCompleteCertificateContact({address:'예시',contact:'010',birthId:'650101-1',businessNumber:'123'}),false);
+});

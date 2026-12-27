@@ -62,7 +62,7 @@ export function ordersToRows(
 }
 
 /** HTML 요소를 PDF Blob으로 변환 (한글 지원, 도장 투명 배경) */
-export async function createCertificatePdf(element: HTMLElement): Promise<Blob> {
+export async function createCertificatePdf(element: HTMLElement, compress = false): Promise<Blob> {
   const { default: html2pdf } = await import("html2pdf.js");
   const worker = html2pdf();
   // html2pdf 0.14 omits supported jsPDF/page-break options from its declarations.
@@ -71,7 +71,7 @@ export async function createCertificatePdf(element: HTMLElement): Promise<Blob> 
     margin: 0,
     image: { type: "png", quality: 1 },
     html2canvas: { scale: 2, useCORS: true, logging: false },
-    jsPDF: { unit: "mm", format: "a4", compress: false },
+    jsPDF: { unit: "mm", format: "a4", compress },
     pagebreak: { mode: ["css", "legacy"], before: ".html2pdf__page-break" },
   } satisfies Parameters<typeof worker.set>[0] & {
     jsPDF: jsPDFOptions;

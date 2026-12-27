@@ -11,6 +11,7 @@ import { createCertificatePdf,ordersToRows,type CertificateInput } from "./lib/c
 import { useOrders } from "./hooks/useOrders";
 import { useDirectory,loadContact,loadStamp } from "./lib/certificatePresets";
 import { CertificateContent } from "./components/CertificateContent";
+import { canUseQuickCertificate,isQuickCertificateActor,parseQuickCertificateCommand,hasCompleteCertificateContact } from "./lib/quickCertificate";
 
 import { formatDateTimeKO } from "./shared";
 
@@ -61,10 +62,17 @@ export function CertificatePage() {
   const [previewCertData, setPreviewCertData] = React.useState<{
     input: CertificateInput;
     rows: ReturnType<typeof ordersToRows>;
+    year: number;
+    quick?: boolean;
   } | null>(null);
   const previewCertRef = React.useRef<HTMLDivElement | null>(null);
   const previewWrapRef = React.useRef<HTMLDivElement | null>(null);
   const [previewScale, setPreviewScale] = React.useState(1);
+  const [verifiedQuickActorId, setVerifiedQuickActorId] = React.useState<string | null>(null);
+  const [quickCommand, setQuickCommand] = React.useState("");
+  const [quickBusy, setQuickBusy] = React.useState(false);
+  const [quickError, setQuickError] = React.useState("");
+  const quickPendingRef = React.useRef(false);
   const A4_MM = { w: 210, h: 297 };
   const MM_TO_PX = 3.7795275591;
   const [issueDateOpen, setIssueDateOpen] = React.useState(false);
@@ -72,6 +80,15 @@ export function CertificatePage() {
   const cropContainerRef = React.useRef<HTMLDivElement>(null);
   const cropDropdownRef = React.useRef<HTMLDivElement>(null);
   const stampDataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52"><circle cx="26" cy="26" r="24" fill="none" stroke="#aaa"/><text x="26" y="31" font-size="15" text-anchor="middle" fill="#777">견본</text></svg>');
+
+  React.useEffect(() => {
+    let active = true;
+    setVerifiedQuickActorId(null);
+    if (!user?.id || !canIssueCertificate(user)) return;
+    const id = user.id;
+    void isQuickCertificateActor(id).then(allowed => { if (active && allowed) setVerifiedQuickActorId(id); });
+    return () => { active = false; };
+  }, [user?.id, user?.is_approved, user?.role_level]);
 
   React.useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -192,18 +209,53 @@ export function CertificatePage() {
       cropPrices,
     };
     const rows = ordersToRows(filteredOrders, cropPrices);
-    setPreviewCertData({ input, rows });
+    setPreviewCertData({ input, rows, year: form.year });
     setIssueConfirmOpen(false);
     setFormOpen(false);
     setPreviewOpen(true);
   }, [form, filteredOrders, loading, loadError, status, contactStatus]);
+
+  const handleQuickCertificate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canUseQuickCertificate(user, verifiedQuickActorId) || quickPendingRef.current || loading || loadError || status !== "ready") return;
+    quickPendingRef.current = true;
+    setQuickBusy(true);
+    setQuickError("");
+    try {
+      const request = parseQuickCertificateCommand(quickCommand, availableYears);
+      // 등록된 발급 대상 이름을 정확히 확인해 다른 주문자의 기록이 섞이지 않도록 한다.
+      if (!directory.has(request.customerName)) throw new Error("등록된 고객명이 아닙니다. 일반 발급 화면에서 고객정보를 확인해 주세요.");
+      const orderer = getOrdererForCertificate(request.customerName);
+      const matches = orders.filter(o => matchesCertificate(o, request, orderer));
+      if (!matches.length) throw new Error("해당 연도에 일치하는 주문이 없습니다.");
+      const info = await loadContact(request.customerName);
+      if (!hasCompleteCertificateContact(info)) throw new Error("고객정보가 불완전합니다. 일반 발급 화면에서 확인해 주세요.");
+      const issueDate = getInitialFormState().issueDate;
+      const input: CertificateInput = {
+        customerName: request.customerName,
+        address: info.address.trim(),
+        birthId: info.businessNumber ? "" : (info.birthId ?? ""),
+        businessNumber: info.businessNumber || undefined,
+        contact: info.contact.trim(),
+        cropName: null,
+        issueDate,
+      };
+      setPreviewCertData({ input, rows: ordersToRows(matches), year: request.year, quick: true });
+      setPreviewOpen(true);
+    } catch (error) {
+      setQuickError(error instanceof Error ? error.message : "빠른 발급 준비에 실패했습니다.");
+    } finally {
+      quickPendingRef.current = false;
+      setQuickBusy(false);
+    }
+  };
 
   const handleIssueConfirm = () => {
     setIssueConfirmOpen(true);
   };
 
   const handleIssue = React.useCallback(async () => {
-    if (!canIssueCertificate(user)) {
+    if (!canIssueCertificate(user) || (previewCertData?.quick && !canUseQuickCertificate(user, verifiedQuickActorId))) {
       alert("권한이 없습니다. 최고관리자에게 문의하세요");
       return;
     }
@@ -218,10 +270,10 @@ export function CertificatePage() {
         try {
           stamp.src = source;
           await stamp.decode();
-          return await createCertificatePdf(el);
+          return await createCertificatePdf(el, previewCertData.quick === true);
         } finally { stamp.src = stampDataUrl; }
       })();
-      const filename = `${form.year}_${form.customerName.trim()}_육묘확인서.pdf`;
+      const filename = `${previewCertData.year}_${previewCertData.input.customerName}_육묘확인서.pdf`;
       const file = new File([blob], filename, { type: "application/pdf" });
       setIssueInProgress(false);
       if (typeof navigator !== "undefined" && navigator.share && navigator.canShare?.({ files: [file] })) {
@@ -240,7 +292,7 @@ export function CertificatePage() {
       setIssueInProgress(false);
       if ((e as Error)?.name !== "AbortError") alert("발급하지 못했습니다. 권한 및 인터넷 연결을 확인해 주세요.");
     }
-  }, [user, previewCertData, stampDataUrl, form.year, form.customerName]);
+  }, [user, previewCertData, stampDataUrl, verifiedQuickActorId]);
 
   if (!user) return <Navigate to="/" replace />;
   return (
@@ -278,10 +330,23 @@ export function CertificatePage() {
         <button
           type="button"
           onClick={() => setFormOpen(true)}
+          disabled={quickBusy}
           className="rounded-xl border-2 border-lime-400/80 bg-lime-400/30 px-6 py-4 text-lg font-bold text-lime-800 shadow-[0_4px_14px_rgba(90,57,36,0.1)] hover:bg-lime-400/50 sm:rounded-2xl sm:px-8 sm:py-5 sm:text-xl"
         >
           육묘확인서 발급
         </button>
+        {canUseQuickCertificate(user, verifiedQuickActorId) && (
+          <form onSubmit={handleQuickCertificate} className="mt-5 w-full max-w-sm rounded-xl border border-autumn-border bg-autumn-surface p-4 text-autumn-ink">
+            <h2 className="mb-1 font-bold">글라도스 빠른 발급</h2>
+            <p className="mb-3 text-xs text-autumn-secondary">등록된 고객의 선택 연도 전체 작물 내역서. 연도와 고객명만 입력하세요.</p>
+            <label htmlFor="quick-certificate-command" className="mb-1 block text-sm font-medium">발급 명령</label>
+            <input id="quick-certificate-command" className="w-full rounded-lg border border-autumn-border bg-autumn-surface px-3 py-2 text-autumn-ink" value={quickCommand} placeholder="2026 | 예시농가" autoComplete="off" maxLength={110} disabled={quickBusy} onChange={e => { setQuickCommand(e.target.value); setQuickError(""); }} />
+            <button type="submit" className="mt-3 w-full rounded-lg bg-lime-700 px-3 py-2 font-semibold text-white hover:bg-lime-800 disabled:opacity-50" disabled={quickBusy || loading || loadError || status !== "ready" || !quickCommand.trim()}>{quickBusy ? "내역서 준비 중…" : "전체 연도 미리보기"}</button>
+            {quickError && <p role="alert" className="mt-2 text-sm text-red-700">{quickError}</p>}
+            {(loadError || status === "failed") && <button type="button" className="mt-2 text-sm text-red-700 underline" onClick={() => { retry(); void reload(); }}>조회 실패 · 다시 불러오기</button>}
+            {(loading || status === "loading") && <p role="status" className="mt-2 text-sm text-autumn-secondary">주문 및 고객정보 확인 중…</p>}
+          </form>
+        )}
         <Link to="/menu" className="mt-6 rounded-xl border border-autumn-border bg-autumn-surface px-4 py-2 text-sm text-autumn-ink hover:bg-autumn-soft">
           메인메뉴로 돌아가기
         </Link>
@@ -634,6 +699,7 @@ export function CertificatePage() {
                 </div>
               </div>
             )}
+            {previewCertData?.quick && <p role="status" className="absolute left-0 top-1 text-xs text-autumn-secondary">{previewCertData.year}년 · {previewCertData.input.customerName} · {previewCertData.rows.length}건</p>}
             <div className="absolute right-0 top-0 z-10">
               <button
                 type="button"
