@@ -586,3 +586,18 @@ test('quick certificate allows a single crop, multiple crops and exact date rang
   assert.doesNotThrow(()=>q.parseQuickCertificateCommand('2024-02-29..2024-02-29 | 예시농가 | 골드',[2024]));
   for(const bad of ['2026-02-29..2026-03-01 | 예시농가','2026-04-31..2026-05-01 | 예시농가','2026-06-30..2026-04-01 | 예시농가','2025-12-01..2026-02-01 | 예시농가','2026 | 예시농가 | 골드,', '2026 | 예시농가 | 전체,골드', '2026 | 예시농가 | ', '2026 | 예시농가 | 골드\n아욱']) assert.throws(()=>q.parseQuickCertificateCommand(bad,[2025,2026]),undefined,bad);
 });
+
+test('all certificates use lossless PDF compression with unchanged PNG, resolution and page layout', async () => {
+  let options, element, format;
+  const blob = { kind: 'mockPDF' };
+  const worker = { set(o){ options=o; return this; }, from(el){ element=el; return this; }, toPdf(){ return this; }, outputPdf(f){ format=f; return Promise.resolve(blob); } };
+  const {createCertificatePdf}=loadSource('src/lib/certificatePdf.ts',{mocks:{'html2pdf.js':()=>worker}});
+  const source={ tag:'synthetic certificate' };
+  assert.equal(await createCertificatePdf(source),blob);
+  assert.equal(element,source); assert.equal(format,'blob');
+  assert.equal(options.jsPDF.compress,true); assert.equal(options.jsPDF.format,'a4');
+  assert.equal(options.image.type,'png'); assert.equal(options.image.quality,1);
+  assert.equal(options.html2canvas.scale,2); assert.equal(options.margin,0);
+  assert.deepEqual(Array.from(options.pagebreak.mode),['css','legacy']);
+  assert.equal(options.pagebreak.before,'.html2pdf__page-break');
+});

@@ -272,7 +272,7 @@ export function CertificatePage() {
         try {
           stamp.src = source;
           await stamp.decode();
-          return await createCertificatePdf(el, previewCertData.quick === true);
+          return await createCertificatePdf(el);
         } finally { stamp.src = stampDataUrl; }
       })();
       const filename = `${previewCertData.year}_${previewCertData.input.customerName}_육묘확인서.pdf`;
